@@ -1,0 +1,292 @@
+package evolution;
+
+import java.util.Arrays;
+import java.util.stream.IntStream;
+
+/**
+ * Draws the world on an array of opaque ARGB pixels, at any zoom, with soft edges. It only reads
+ * the simulation, and it needs no window: a picture can be taken from the command line too.
+ */
+final class Painter {
+    /** What the colour of a bacterium tells. */
+    enum Mode {
+        DIET("Diet"), SPECIES("Species"), ENERGY("Energy");
+
+        final String label;
+
+        Mode(String label) {
+            this.label = label;
+        }
+    }
+
+    private static final int BARE = 0x090B10;
+    private static final int RICH = 0x1D1814;
+    private static final int CARRION = 0xA8323E;
+    private static final int[] PASTURE = { 0x8A6A1C, 0x2A7A38, 0x2A519E };
+    private static final float RADIUS = 1.15f;
+    /** Plants by how green they look: thin pastures must show, so it is far from linear. */
+    private static final int[] LUSH = new int[World.PLANT_MAX + 1];
+
+    static {
+        for (int mass = 0; mass < LUSH.length; mass++) {
+            LUSH[mass] = (int) Math.round(256 * Math.pow(mass / (double) World.PLANT_MAX, 0.6));
+        }
+    }
+
+    private int width;
+    private int height;
+    private int[] pixels = {};
+    private int[] ground = {};
+
+    float cameraX = Simulation.WIDTH / 2f;
+    float cameraY = Simulation.HEIGHT / 2f;
+    /** Pixels per cell. */
+    float zoom = 2;
+    Mode mode = Mode.DIET;
+    /** When set, everybody else is dimmed. */
+    Species highlight;
+    Organism selected;
+
+    void resize(int width, int height) {
+        this.width = width;
+        this.height = height;
+        pixels = new int[width * height];
+    }
+
+    int[] getPixels() {
+        return pixels;
+    }
+
+    void paint(Simulation simulation) {
+        paintGround(simulation.world);
+        // Each band draws everybody, clipped to its own rows: same picture, all the cores.
+        int bands = Math.min(16, height);
+        IntStream.range(0, bands).parallel().forEach(band -> {
+            int low = band * height / bands;
+            int high = (band + 1) * height / bands;
+            for (Organism o : simulation.getOrganisms()) {
+                stamp(simulation, o, low, high);
+            }
+        });
+        if (selected != null && !selected.dead) {
+            float x = screenX(simulation.world, selected.x);
+            float y = screenY(simulation.world, selected.y);
+            ring(x, y, (selected.getLength() / 2 + 3) * zoom, 1.4f, 0xFFFFFF, 0.9f);
+        }
+    }
+
+    // ---- The ground -------------------------------------------------------------------------
+
+    private void paintGround(World world) {
+        if (ground.length != world.width * world.height) {
+            ground = new int[world.width * world.height];
+        }
+        IntStream.range(0, world.height).parallel().forEach(y -> {
+            for (int cell = y * world.width; cell < (y + 1) * world.width; cell++) {
+                int color = mix(BARE, RICH, Math.min(256, world.getSoil(cell) / 6));
+                color = mix(color, PASTURE[world.getSpecies(cell)], LUSH[world.getPlant(cell)]);
+                ground[cell] = mix(color, CARRION, Math.min(200, 2 * world.getMeat(cell)));
+            }
+        });
+        // Every pixel is blended from the four cells around it, in 256ths.
+        int[] left = new int[width];
+        int[] right = new int[width];
+        int[] across = new int[width];
+        for (int x = 0; x < width; x++) {
+            float u = cameraX + (x - width / 2f + 0.5f) / zoom - 0.5f;
+            int cell = (int) Math.floor(u);
+            across[x] = (int) ((u - cell) * 256);
+            left[x] = Math.floorMod(cell, world.width);
+            right[x] = Math.floorMod(cell + 1, world.width);
+        }
+        IntStream.range(0, height).parallel().forEach(y -> {
+            float v = cameraY + (y - height / 2f + 0.5f) / zoom - 0.5f;
+            int cell = (int) Math.floor(v);
+            int down = (int) ((v - cell) * 256);
+            int top = Math.floorMod(cell, world.height) * world.width;
+            int bottom = Math.floorMod(cell + 1, world.height) * world.width;
+            int pixel = y * width;
+            for (int x = 0; x < width; x++) {
+                pixels[pixel++] = 0xFF000000 | mix(mix(ground[top + left[x]], ground[top + right[x]], across[x]),
+                        mix(ground[bottom + left[x]], ground[bottom + right[x]], across[x]), down);
+            }
+        });
+    }
+
+    /** From one colour to another in 256 steps, two channels at a time. */
+    static int mix(int from, int to, int amount) {
+        int rest = 256 - amount;
+        int redBlue = (from & 0xFF00FF) * rest + (to & 0xFF00FF) * amount >>> 8 & 0xFF00FF;
+        int green = (from & 0x00FF00) * rest + (to & 0x00FF00) * amount >>> 8 & 0x00FF00;
+        return redBlue | green;
+    }
+
+    // ---- The bacteria -----------------------------------------------------------------------
+
+    float screenX(World world, float x) {
+        return width / 2f + world.deltaX(cameraX, x) * zoom;
+    }
+
+    float screenY(World world, float y) {
+        return height / 2f + world.deltaY(cameraY, y) * zoom;
+    }
+
+    private void stamp(Simulation simulation, Organism o, int low, int high) {
+        World world = simulation.world;
+        float x = screenX(world, o.x);
+        float y = screenY(world, o.y);
+        float margin = 14 * zoom;
+        float strength = highlight == null || o.species == highlight ? 1 : 0.18f;
+        // Near an edge of the torus it may show on both sides.
+        for (int i = -1; i <= 1; i++) {
+            for (int j = -1; j <= 1; j++) {
+                float px = x + i * world.width * zoom;
+                float py = y + j * world.height * zoom;
+                if (px > -margin && py > low - margin && px < width + margin && py < high + margin) {
+                    draw(o, px, py, zoom, color(o), strength, simulation.getTick(), low, high);
+                }
+            }
+        }
+    }
+
+    int color(Organism o) {
+        return switch (mode) {
+            case DIET -> dietColor(o.genome);
+            case SPECIES -> o.species.rgb;
+            case ENERGY -> {
+                float full = 1 - o.getHunger();
+                yield full < 0.5f ? mix(0x5A2A83, 0xF0524F, (int) (512 * full))
+                        : mix(0xF0524F, 0xFFF1A8, (int) (512 * full - 256));
+            }
+        };
+    }
+
+    /** The colours of its foods, with the favourite counting more than its share. */
+    static int dietColor(Genome genome) {
+        float red = 0;
+        float green = 0;
+        float blue = 0;
+        float sum = 0;
+        for (Food food : Food.ALL) {
+            float weight = genome.getDiet(food.ordinal());
+            weight *= weight;
+            sum += weight;
+            red += weight * (food.rgb >> 16 & 0xFF);
+            green += weight * (food.rgb >> 8 & 0xFF);
+            blue += weight * (food.rgb & 0xFF);
+        }
+        return Math.round(red / sum) << 16 | Math.round(green / sum) << 8 | Math.round(blue / sum);
+    }
+
+    /**
+     * A capsule with a bright wall and an inside that empties with the reserve. Meat eaters have a
+     * heavier head and a thin tail, and the fast ones a longer flagellum: the shape tells the life.
+     */
+    private void draw(Organism o, float x, float y, float scale, int color, float strength, long tick, int low,
+            int high) {
+        float meat = o.body.getDiet(Food.MEAT.ordinal());
+        float radius = RADIUS * scale;
+        float half = o.getLength() * scale / 2 - radius;
+        float full = Math.min(1, o.reserve / (float) o.getSplitReserve());
+        drawFlagellum(o, x - o.cos * half, y - o.sin * half, scale, color, strength * 0.75f, tick, low, high);
+
+        int inside = mix(0x0A0C12, color, (int) (60 + 150 * full));
+        int bright = mix(color, 0xFFFFFF, 60);
+        float wall = Math.max(1, 0.32f * scale);
+        float reach = radius * 1.35f + 1;
+        int fromX = Math.max(0, (int) (x - Math.abs(o.cos) * half - reach));
+        int toX = Math.min(width - 1, (int) (x + Math.abs(o.cos) * half + reach));
+        int fromY = Math.max(low, (int) (y - Math.abs(o.sin) * half - reach));
+        int toY = Math.min(high - 1, (int) (y + Math.abs(o.sin) * half + reach));
+        for (int py = fromY; py <= toY; py++) {
+            for (int px = fromX; px <= toX; px++) {
+                float dx = px + 0.5f - x;
+                float dy = py + 0.5f - y;
+                float along = Math.max(-half, Math.min(half, dx * o.cos + dy * o.sin));
+                float offX = dx - along * o.cos;
+                float offY = dy - along * o.sin;
+                float distance = (float) Math.sqrt(offX * offX + offY * offY);
+                float edge = radius * (1 + 0.45f * meat * along / half);
+                float cover = Math.min(1, edge - distance + 0.5f);
+                if (cover <= 0) {
+                    continue;
+                }
+                float depth = Math.max(0, Math.min(1, edge - distance - wall + 0.5f));
+                int shade = mix(bright, inside, (int) (256 * depth));
+                if (scale > 5) {
+                    shade = detail(shade, color, dx * o.cos + dy * o.sin, dy * o.cos - dx * o.sin, radius, half);
+                }
+                int pixel = py * width + px;
+                pixels[pixel] = 0xFF000000 | mix(pixels[pixel], shade, (int) (256 * cover * strength));
+            }
+        }
+    }
+
+    /** Seen from close by: the nucleoid, and a gleam along one side. */
+    private static int detail(int shade, int color, float along, float across, float radius, float half) {
+        float u = along / (half * 0.75f);
+        float v = (across + 0.25f * radius * (float) Math.sin(3.5f * u)) / (radius * 0.42f);
+        float core = Math.max(0, Math.min(1, 3 * (1 - u * u - v * v)));
+        int result = mix(shade, mix(color, 0x05060A, 170), (int) (190 * core));
+        float w = (across + radius * 0.55f) / (radius * 0.14f);
+        float gleam = Math.max(0, 1 - w * w) * Math.max(0, 1 - along * along / (half * half));
+        return mix(result, 0xFFFFFF, (int) (120 * gleam));
+    }
+
+    private void drawFlagellum(Organism o, float x, float y, float scale, int color, float strength, long tick,
+            int low, int high) {
+        float length = (1.5f + 7 * o.body.get(Genome.ROAM)) * scale;
+        float thickness = Math.max(0.7f, 0.17f * scale);
+        float step = Math.max(0.7f, thickness * 0.8f);
+        // The beat follows the clock and the pace, so it stops with the world.
+        float beat = tick * (0.15f + 0.6f * o.speed) + o.id;
+        for (float at = 0; at < length; at += step) {
+            float away = at / scale;
+            float wave = (float) Math.sin(away * 1.7f - beat) * Math.min(1, away * 0.5f) * 0.75f * scale;
+            float px = x - o.cos * (at + RADIUS * scale * 0.8f) - o.sin * wave;
+            float py = y - o.sin * (at + RADIUS * scale * 0.8f) + o.cos * wave;
+            dot(px, py, thickness, color, strength * (1 - 0.6f * at / length), low, high);
+        }
+    }
+
+    private void dot(float x, float y, float radius, int color, float strength, int low, int high) {
+        for (int py = Math.max(low, (int) (y - radius - 0.5f)); py <= Math.min(high - 1, (int) (y + radius + 0.5f)); py++) {
+            for (int px = Math.max(0, (int) (x - radius - 0.5f)); px <= Math.min(width - 1, (int) (x + radius + 0.5f)); px++) {
+                float dx = px + 0.5f - x;
+                float dy = py + 0.5f - y;
+                float cover = Math.min(1, radius - (float) Math.sqrt(dx * dx + dy * dy) + 0.5f);
+                if (cover > 0) {
+                    int pixel = py * width + px;
+                    pixels[pixel] = 0xFF000000 | mix(pixels[pixel], color, (int) (256 * cover * strength));
+                }
+            }
+        }
+    }
+
+    void ring(float x, float y, float radius, float thickness, int color, float strength) {
+        float reach = radius + thickness + 1;
+        for (int py = Math.max(0, (int) (y - reach)); py <= Math.min(height - 1, (int) (y + reach)); py++) {
+            for (int px = Math.max(0, (int) (x - reach)); px <= Math.min(width - 1, (int) (x + reach)); px++) {
+                float dx = px + 0.5f - x;
+                float dy = py + 0.5f - y;
+                float off = Math.abs((float) Math.sqrt(dx * dx + dy * dy) - radius);
+                float cover = Math.min(1, thickness / 2 - off + 0.5f);
+                if (cover > 0) {
+                    int pixel = py * width + px;
+                    pixels[pixel] = 0xFF000000 | mix(pixels[pixel], color, (int) (256 * cover * strength));
+                }
+            }
+        }
+    }
+
+    /** Just one bacterium on a plain background, heading right. */
+    void portrait(Organism o, int background, long tick) {
+        Arrays.fill(pixels, 0xFF000000 | background);
+        Organism copy = new Organism(o.id, null, null, o.genome, o.body, o.species, o.born);
+        copy.reserve = o.reserve;
+        copy.speed = o.dead ? 0 : o.speed;
+        copy.setHeading(0);
+        float scale = height / 4.2f;
+        draw(copy, width * 0.68f, height / 2f, scale, dietColor(o.genome), 1, o.dead ? 0 : tick, 0, height);
+    }
+}
