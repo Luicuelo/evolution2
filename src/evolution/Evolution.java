@@ -48,6 +48,8 @@ public class Evolution extends Application {
     private long last;
     private long owed;
     private int frame;
+    /** The tick on the screen, or -1 if what is there no longer holds. */
+    private long shownTick = -1;
     private long rateSince;
     private long rateTick;
 
@@ -174,10 +176,15 @@ public class Evolution extends Application {
                 }
             }
         }
-        view.paint();
-        if (frame++ % 6 == 0) {
+        // With the world stopped there is nothing to paint, but what the user asks for.
+        boolean lived = simulation.getTick() != shownTick;
+        if (lived || view.isMoving()) {
+            shownTick = simulation.getTick();
+            view.paint();
+        }
+        if (lived && (!running || frame++ % 6 == 0)) {
             showPanels();
-        } else if (view.painter.selected != null) {
+        } else if (lived && view.painter.selected != null) {
             // Its genes light up tick by tick.
             inspector.show(view.painter.selected, simulation);
         }
@@ -199,6 +206,7 @@ public class Evolution extends Application {
         play.setText(running ? "Pause" : "Play");
         step.setDisable(running);
         owed = 0;
+        showPanels();
     }
 
     private void step() {
@@ -226,6 +234,7 @@ public class Evolution extends Application {
         seedLabel.setText("seed " + seed);
         rateTick = 0;
         owed = 0;
+        shownTick = -1;
         showPanels();
     }
 
@@ -235,6 +244,7 @@ public class Evolution extends Application {
         float y = (float) Math.random() * Simulation.HEIGHT;
         simulation.meteorite(x, y, METEORITE);
         view.flash(x, y, METEORITE);
+        shownTick = -1;
         seedLabel.setText("seed " + seed + " (altered)");
     }
 }

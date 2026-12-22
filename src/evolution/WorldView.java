@@ -20,6 +20,8 @@ final class WorldView extends Pane {
     private final ImageView view = new ImageView();
     private final Consumer<Organism> onPick;
     private PixelBuffer<IntBuffer> buffer;
+    /** What is on the screen. The painter works on its own copy, so that nobody sees a picture half done. */
+    private int[] shown;
     private Simulation simulation;
 
     private double pressX;
@@ -28,6 +30,8 @@ final class WorldView extends Pane {
     private double lastY;
     private boolean dragged;
     private boolean following;
+    /** Whether the picture is still changing by itself, though the world may be stopped. */
+    private boolean moving;
 
     private float flashX;
     private float flashY;
@@ -56,7 +60,8 @@ final class WorldView extends Pane {
         int height = (int) getHeight();
         if (width > 0 && height > 0 && (buffer == null || buffer.getWidth() != width || buffer.getHeight() != height)) {
             painter.resize(width, height);
-            buffer = new PixelBuffer<>(width, height, IntBuffer.wrap(painter.getPixels()),
+            shown = new int[width * height];
+            buffer = new PixelBuffer<>(width, height, IntBuffer.wrap(shown),
                     PixelFormat.getIntArgbPreInstance());
             view.setImage(new WritableImage(buffer));
             painter.zoom = Math.max(painter.zoom, getMinZoom());
@@ -89,9 +94,13 @@ final class WorldView extends Pane {
         }
         World world = simulation.world;
         Organism chosen = painter.selected;
+        moving = flash > 0;
         if (following && chosen != null && !chosen.dead && painter.zoom > getMinZoom() * 1.05f) {
-            painter.cameraX = world.wrapX(painter.cameraX + 0.15f * world.deltaX(painter.cameraX, chosen.x));
-            painter.cameraY = world.wrapY(painter.cameraY + 0.15f * world.deltaY(painter.cameraY, chosen.y));
+            float dx = world.deltaX(painter.cameraX, chosen.x);
+            float dy = world.deltaY(painter.cameraY, chosen.y);
+            painter.cameraX = world.wrapX(painter.cameraX + 0.15f * dx);
+            painter.cameraY = world.wrapY(painter.cameraY + 0.15f * dy);
+            moving |= Math.hypot(dx, dy) * painter.zoom > 1;
         }
         painter.paint(simulation);
         if (flash > 0) {
@@ -102,7 +111,14 @@ final class WorldView extends Pane {
             }
             flash--;
         }
-        buffer.updateBuffer(pixels -> null);
+        buffer.updateBuffer(pixels -> {
+            System.arraycopy(painter.getPixels(), 0, shown, 0, shown.length);
+            return null;
+        });
+    }
+
+    boolean isMoving() {
+        return moving;
     }
 
     /** The zoom at which the world fills the view. */
