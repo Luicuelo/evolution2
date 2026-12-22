@@ -1,7 +1,6 @@
 package evolution;
 
 import java.nio.IntBuffer;
-import java.util.List;
 import java.util.Locale;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -10,13 +9,17 @@ import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
 import javafx.scene.layout.Pane;
 
-/** Everything about one bacterium, or the mean of a species: portrait, diet, instincts and temper. */
+/** The chains of genes: those of one bacterium, lit as they are obeyed, or the average of everybody. */
 final class Inspector extends Pane {
     private static final int WIDTH = Theme.PANEL_WIDTH;
-    private static final int HEIGHT = 338;
+    private static final int HEIGHT = 566;
     private static final int FACE_WIDTH = 128;
     private static final int FACE_HEIGHT = 56;
-    private static final String[] SENSES = { "yellow", "green", "blue", "meat", "kin", "prey", "threat" };
+    private static final int LABELS = 50;
+    private static final int PER_LINE = 15;
+    private static final double TILE = (WIDTH - LABELS) / (double) PER_LINE;
+    private static final int LINE = 18;
+    private static final int LEGEND = HEIGHT - 32;
 
     private final Canvas canvas = new Canvas(WIDTH, HEIGHT);
     private final Painter painter = new Painter();
@@ -31,140 +34,185 @@ final class Inspector extends Pane {
         getChildren().add(canvas);
     }
 
-    /** One bacterium if there is one chosen; if not, the mean of a species; if not, some help. */
-    void show(Organism chosen, Species species, Simulation simulation) {
+    /** One bacterium if there is one chosen; if not, the average of each kind. */
+    void show(Organism chosen, Simulation simulation) {
         GraphicsContext pen = canvas.getGraphicsContext2D();
         pen.setFill(Theme.PANEL);
         pen.fillRect(0, 0, WIDTH, HEIGHT);
         if (chosen != null) {
             showOne(pen, chosen, simulation.getTick());
-        } else if (species != null) {
-            showSpecies(pen, species, simulation);
         } else {
-            showHelp(pen);
+            showAverages(pen, simulation);
+        }
+        for (Action action : Action.ALL) {
+            double x = action.ordinal() % 4 * 88;
+            double y = LEGEND + action.ordinal() / 4 * LINE;
+            tile(pen, action.code, Theme.color(action.rgb), x, y, 1);
+            Theme.write(pen, action.label, x + TILE + 4, y + 11.5, Theme.SMALL, Theme.SOFT);
         }
     }
 
+    // ---- One bacterium ----------------------------------------------------------------------
+
     private void showOne(GraphicsContext pen, Organism o, long tick) {
-        showHead(pen, o, tick, String.format(Locale.ROOT, "#%d, generation %d", o.id, o.generation),
-                o.dead ? "dead, left " + children(o)
-                        : String.format(Locale.ROOT, "%,d ticks old, %s", tick - o.born, children(o)));
-        showBody(pen, o);
-    }
-
-    /** The mean of all its living members, or its founder once there are none. */
-    private void showSpecies(GraphicsContext pen, Species species, Simulation simulation) {
-        List<Organism> members = simulation.getOrganisms().stream().filter(o -> o.species == species).toList();
-        long tick = simulation.getTick();
-        Genome genome = members.isEmpty() ? species.founder
-                : Genome.average(members.stream().map(o -> o.genome).toList());
-        Organism mean = new Organism(species.id, null, null, genome, genome, species, species.born);
-        mean.dead = members.isEmpty();
-        mean.reserve = (int) members.stream().mapToInt(o -> o.reserve).average().orElse(0);
-        mean.speed = (float) members.stream().mapToDouble(o -> o.speed).average().orElse(0);
-        double age = members.stream().mapToLong(o -> tick - o.born).average().orElse(0);
-        double generation = members.stream().mapToInt(o -> o.generation).average().orElse(0);
-        showHead(pen, mean, tick, members.isEmpty()
-                ? String.format(Locale.ROOT, "extinct at tick %,d, had %,d", species.extinct, species.peak)
-                : String.format(Locale.ROOT, "average of %,d alive", members.size()),
-                members.isEmpty() ? "this is its founder"
-                        : String.format(Locale.ROOT, "generation %.0f, %,.0f ticks old", generation, age));
-        showBody(pen, mean);
-    }
-
-    private void showHead(GraphicsContext pen, Organism o, long tick, String first, String second) {
         painter.portrait(o, Theme.PANEL_RGB, tick);
         buffer.updateBuffer(pixels -> null);
         pen.drawImage(face, 0, 0);
         double x = FACE_WIDTH + 12;
-        Theme.write(pen, o.species.name, x, 14, Theme.NAME, Theme.color(o.species.rgb));
-        Theme.write(pen, first, x, 30, Theme.SMALL, Theme.SOFT);
-        Theme.write(pen, second, x, 45, Theme.SMALL, o.dead ? Theme.REPEL : Theme.SOFT);
-    }
+        Theme.write(pen, describe(o.genome), x, 14, Theme.HEAD, Theme.color(Painter.dietColor(o.genome)));
+        Theme.write(pen, String.format(Locale.ROOT, "#%d, generation %d, %d genes", o.id, o.generation,
+                o.genome.getSize()), x, 30, Theme.SMALL, Theme.SOFT);
+        String children = o.children + (o.children == 1 ? " child" : " children");
+        Theme.write(pen, o.dead ? "dead, left " + children
+                : String.format(Locale.ROOT, "%,d ticks old, %s", tick - o.born, children), x, 45, Theme.SMALL,
+                o.dead ? Theme.REPEL : Theme.SOFT);
 
-    private static void showBody(GraphicsContext pen, Organism o) {
-        Theme.write(pen, describe(o.genome), 0, 74, Theme.BODY, Theme.TEXT);
-
-        Theme.write(pen, "reserve", 0, 95, Theme.SMALL, Theme.SOFT);
-        bar(pen, 62, 88, WIDTH - 62, o.reserve / (float) o.getSplitReserve(), Theme.TEXT);
-        Theme.write(pen, "diet", 0, 112, Theme.SMALL, Theme.SOFT);
-        Theme.drawDiet(pen, o.genome, 62, 105, WIDTH - 62, 7);
-
-        Theme.write(pen, "Instincts", 0, 138, Theme.HEAD, Theme.TEXT);
-        Theme.write(pen, "when hungry", 102, 138, Theme.SMALL, Theme.SOFT);
-        Theme.write(pen, "when sated", 242, 138, Theme.SMALL, Theme.SOFT);
-        for (int sense = 0; sense < SENSES.length; sense++) {
-            double y = 146 + 16 * sense;
-            Theme.write(pen, SENSES[sense], 0, y + 9, Theme.SMALL, Theme.SOFT);
-            wish(pen, 62, y + 2, o.genome.getInstinct(sense, 1));
-            wish(pen, 206, y + 2, o.genome.getInstinct(sense, 0));
-        }
-
-        Theme.write(pen, "Temper", 0, 278, Theme.HEAD, Theme.TEXT);
-        gene(pen, o, "grazing pace", Genome.GRAZE, 0, 288);
-        gene(pen, o, "roaming pace", Genome.ROAM, 0, 305);
-        gene(pen, o, "rushing pace", Genome.RUSH, 0, 322);
-        gene(pen, o, "aggression", Genome.AGGRESSION, 178, 288);
-        gene(pen, o, "splits late", Genome.SPLIT, 178, 305);
-        gene(pen, o, "gift to child", Genome.GIFT, 178, 322);
-    }
-
-    private static void showHelp(GraphicsContext pen) {
-        Theme.write(pen, "Nobody chosen", 0, 16, Theme.HEAD, Theme.TEXT);
-        String[] lines = { "Click a bacterium to read its genome and follow it.",
-                "Click the tree or a species to pick it out and see its average.",
-                "Wheel: zoom.  Drag: move.  Double click: whole world.", "",
-                "Space: pause.  Right arrow: one tick.",
-                "1 2 3: colour by diet, species or energy.  M: meteorite." };
-        for (int i = 0; i < lines.length; i++) {
-            Theme.write(pen, lines[i], 0, 38 + 18 * i, Theme.BODY, Theme.SOFT);
-        }
-    }
-
-    private static String children(Organism o) {
-        return o.children + (o.children == 1 ? " child" : " children");
-    }
-
-    private static void bar(GraphicsContext pen, double x, double y, double width, float share,
-            javafx.scene.paint.Color color) {
+        Theme.write(pen, "reserve", 0, 73, Theme.SMALL, Theme.SOFT);
         pen.setFill(Theme.TRACK);
-        pen.fillRect(x, y, width, 7);
+        pen.fillRect(LABELS, 66, WIDTH - LABELS, 7);
+        pen.setFill(Theme.TEXT);
+        pen.fillRect(LABELS, 66, (WIDTH - LABELS) * o.getFullness(), 7);
+
+        double y = 84;
+        Theme.write(pen, "diet", 0, y + 12, Theme.SMALL, Theme.SOFT);
+        for (int i = 0; i < o.genome.getFoods(); i++) {
+            Food food = o.genome.getFood(i);
+            tile(pen, food.name().substring(0, 1), Theme.color(food.rgb), tileX(i), tileY(y, i), 1);
+        }
+        y += lines(o.genome.getFoods()) * LINE + 12;
+        Theme.write(pen, "When it feels...", 0, y + 4, Theme.HEAD, Theme.TEXT);
+        y += 12;
+        for (Stimulus stimulus : Stimulus.ALL) {
+            // The chains of what it feels now are lit; the gene it is obeying, brighter still.
+            boolean silent = !stimulus.isFeltBy(o.genome.isCarnivore());
+            boolean felt = !o.dead && o.feels(stimulus);
+            int length = o.genome.getLength(stimulus);
+            Theme.write(pen, stimulus.label, 0, y + 12, felt ? Theme.HEAD : Theme.SMALL,
+                    felt ? Theme.TEXT : Theme.SOFT);
+            if (length == 0) {
+                Theme.write(pen, "-", LABELS + 2, y + 12, Theme.SMALL, Theme.SOFT);
+            }
+            for (int i = 0; i < length; i++) {
+                Action action = o.genome.get(stimulus, i);
+                boolean obeyed = !o.dead && o.isObeying(stimulus, i);
+                tile(pen, action.code, Theme.color(action.rgb), tileX(i), tileY(y, i),
+                        obeyed ? 1 : felt ? 0.7 : silent ? 0.2 : 0.4);
+                if (obeyed) {
+                    pen.setStroke(javafx.scene.paint.Color.WHITE);
+                    pen.setLineWidth(2);
+                    pen.strokeRoundRect(tileX(i), tileY(y, i), TILE - 1.5, LINE - 3, 5, 5);
+                }
+            }
+            y += lines(length) * LINE + 4;
+        }
+    }
+
+    private static double tileX(int index) {
+        return LABELS + index % PER_LINE * TILE;
+    }
+
+    private static double tileY(double y, int index) {
+        return y + index / PER_LINE * LINE;
+    }
+
+    private static int lines(int length) {
+        return Math.max(1, (length + PER_LINE - 1) / PER_LINE);
+    }
+
+    private static void tile(GraphicsContext pen, String text, javafx.scene.paint.Color color, double x, double y,
+            double strength) {
+        // Dark letters on a lit tile, lit letters on a dark one.
+        boolean lit = strength > 0.5;
+        pen.setGlobalAlpha(lit ? strength : strength / 2);
         pen.setFill(color);
-        pen.fillRect(x, y, width * Math.min(1, share), 7);
+        pen.fillRoundRect(x, y, TILE - 1.5, LINE - 3, 5, 5);
+        pen.setGlobalAlpha(lit ? 1 : 2 * strength);
+        Theme.write(pen, text, x + (text.length() == 1 ? 6 : 2.5), y + 11.5, Theme.CODE, lit ? Theme.PANEL : color);
+        pen.setGlobalAlpha(1);
     }
 
-    private static void gene(GraphicsContext pen, Organism o, String name, int gene, double x, double y) {
-        Theme.write(pen, name, x, y + 7, Theme.SMALL, Theme.SOFT);
-        bar(pen, x + 76, y, 82, o.genome.get(gene), Theme.color(Food.YELLOW.rgb));
-    }
-
-    /** From the middle to the right what it seeks, to the left what it flees. */
-    private static void wish(GraphicsContext pen, double x, double y, float want) {
-        double half = 66;
-        pen.setFill(Theme.TRACK);
-        pen.fillRect(x, y, 2 * half, 7);
-        pen.setFill(want > 0 ? Theme.ATTRACT : Theme.REPEL);
-        pen.fillRect(want > 0 ? x + half : x + half * (1 + want), y, half * Math.abs(want), 7);
-        pen.setFill(Theme.SOFT);
-        pen.fillRect(x + half - 0.5, y - 1, 1, 9);
-    }
-
-    /** What its genes say, in words. */
+    /** What it is, in words. */
     static String describe(Genome genome) {
-        float meat = genome.getDiet(Food.MEAT.ordinal());
-        Food favourite = genome.getFavourite();
-        String life;
-        if (meat > 0.5f) {
-            life = genome.getInstinct(Genome.Sense.PREY.ordinal(), 1) > 0.15f && genome.get(Genome.AGGRESSION) > 0.3f
-                    ? "Hunter" : "Scavenger";
-        } else if (genome.getDiet(favourite.ordinal()) > 0.6f) {
-            life = favourite.name().charAt(0) + favourite.name().substring(1).toLowerCase(Locale.ROOT) + " grazer";
-        } else {
-            life = meat > 0.2f ? "Omnivore" : "Mixed grazer";
+        if (genome.isCarnivore()) {
+            return genome.isHunter() ? "Hunter" : "Scavenger";
         }
-        String mood = genome.getInstinct(Genome.Sense.THREAT.ordinal(), 0.5f) < -0.2f ? ", wary" : "";
-        float kin = genome.getInstinct(Genome.Sense.KIN.ordinal(), 0.5f);
-        String company = kin > 0.2f ? ", keeps to its kin" : kin < -0.2f ? ", keeps its distance" : "";
-        return life + mood + company + (genome.get(Genome.ROAM) > 0.65f ? ", restless" : "");
+        Food pasture = genome.getPasture();
+        return genome.getDiet(pasture.ordinal()) < 0.6f * (1 - genome.getMeat()) ? "Herbivore of any plant"
+                : "Herbivore of " + pasture.name().toLowerCase(Locale.ROOT);
+    }
+
+    // ---- Everybody --------------------------------------------------------------------------
+
+    /** The average chain of each stimulus, herbivores above and carnivores below. */
+    private static void showAverages(GraphicsContext pen, Simulation simulation) {
+        double[][][] genes = new double[2][Stimulus.COUNT][Action.COUNT];
+        double[][] diet = new double[2][Food.COUNT];
+        int[] heads = new int[2];
+        for (Organism o : simulation.getOrganisms()) {
+            int kind = o.genome.isCarnivore() ? 1 : 0;
+            heads[kind]++;
+            for (Food food : Food.ALL) {
+                diet[kind][food.ordinal()] += o.genome.getDiet(food.ordinal());
+            }
+            for (Stimulus stimulus : Stimulus.ALL) {
+                double[] sums = genes[kind][stimulus.ordinal()];
+                for (int i = 0; i < o.genome.getLength(stimulus); i++) {
+                    sums[o.genome.get(stimulus, i).ordinal()]++;
+                }
+            }
+        }
+        double longest = 1;
+        for (int kind = 0; kind < 2; kind++) {
+            for (double[] sums : genes[kind]) {
+                longest = Math.max(longest, java.util.Arrays.stream(sums).sum() / Math.max(1, heads[kind]));
+            }
+        }
+        Theme.write(pen, "Average genome", 0, 14, Theme.HEAD, Theme.TEXT);
+        Theme.write(pen, String.format(Locale.ROOT, "the longest bar is %.1f genes", longest), 188, 14, Theme.SMALL, Theme.SOFT);
+        mark(pen, 0, 4, 22);
+        Theme.write(pen, "herbivores", 10, 31, Theme.SMALL, Theme.SOFT);
+        mark(pen, 1, 84, 22);
+        Theme.write(pen, "carnivores", 90, 31, Theme.SMALL, Theme.SOFT);
+
+        double y = 42;
+        Theme.write(pen, "diet", 0, y + 15, Theme.SMALL, Theme.SOFT);
+        for (int kind = 0; kind < 2; kind++) {
+            stack(pen, diet[kind], heads[kind], WIDTH - LABELS, y + 11 * kind, kind, Food.ALL.length);
+        }
+        y += 40;
+        double unit = (WIDTH - LABELS) / longest;
+        for (Stimulus stimulus : Stimulus.ALL) {
+            Theme.write(pen, stimulus.label, 0, y + 15, Theme.SMALL, Theme.SOFT);
+            for (int kind = 0; kind < 2; kind++) {
+                pen.setGlobalAlpha(stimulus.isFeltBy(kind == 1) ? 1 : 0.35);
+                stack(pen, genes[kind][stimulus.ordinal()], heads[kind], unit, y + 11 * kind, kind, 0);
+                pen.setGlobalAlpha(1);
+            }
+            y += 34;
+        }
+        String[] lines = { "Click a bacterium to follow it and see its genes at work; x1/8 helps.",
+                "Wheel: zoom.  Drag: move.  Double click: the whole world.",
+                "Space: pause.  Right arrow: one tick.  1 2: colours.  M: meteorite." };
+        for (int i = 0; i < lines.length; i++) {
+            Theme.write(pen, lines[i], 0, y + 24 + 17 * i, Theme.SMALL, Theme.SOFT);
+        }
+    }
+
+    private static void mark(GraphicsContext pen, int kind, double x, double y) {
+        pen.setFill(Theme.color(kind == 0 ? Food.GREEN.rgb : Food.MEAT.rgb));
+        pen.fillRect(x - 4, y, 3, 10);
+    }
+
+    /** A bar of averages one after another, coloured as foods or, if there are none, as actions. */
+    private static void stack(GraphicsContext pen, double[] sums, int heads, double unit, double y, int kind,
+            int foods) {
+        mark(pen, kind, LABELS, y);
+        double x = LABELS;
+        for (int i = 0; i < sums.length && heads > 0; i++) {
+            double part = sums[i] / heads * unit;
+            pen.setFill(Theme.color(foods > 0 ? Food.ALL[i].rgb : Action.ALL[i].rgb));
+            pen.fillRect(x, y, Math.max(0, part - 0.5), 10);
+            x += part;
+        }
     }
 }

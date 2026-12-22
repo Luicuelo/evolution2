@@ -1,21 +1,25 @@
 package evolution;
 
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /** Checks of the rules. Needs no library: java evolution.Checks */
 final class Checks {
+    /** They do little more than what is being checked. */
+    private static final Genome GRAZER = Genome.read("YYYY yellow:EA mate:SP alone:SP");
+    private static final Genome HUNTER = Genome.read("MMMM meat:EA prey:TT,AT,AD alone:AD");
+    /** Without a single gene: it obeys nothing. */
+    private static final Genome STONE = Genome.read("YYYY");
+
     private static int failures;
 
     private Checks() {
     }
 
     public static void main(String[] args) {
-        List.<Runnable>of(Checks::matterAndCounters, Checks::repeatable, Checks::senses, Checks::dice, Checks::genomes,
-                Checks::kinship, Checks::meals, Checks::wounds, Checks::births, Checks::torus, Checks::history)
-                .parallelStream().forEach(Runnable::run);
+        List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
+                Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::births,
+                Checks::torus).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -27,23 +31,6 @@ final class Checks {
         }
     }
 
-    /** A genome like the ancestor with some genes changed: gene, value, gene, value... */
-    private static Genome genome(double... changes) {
-        float[] genes = new float[Genome.COUNT];
-        for (int i = 0; i < genes.length; i++) {
-            genes[i] = Genome.ancestor().get(i);
-        }
-        for (int i = 0; i < changes.length; i += 2) {
-            genes[(int) changes[i]] = (float) changes[i + 1];
-        }
-        return new Genome(genes);
-    }
-
-    private static Genome hunter() {
-        return genome(0, 0, 1, 0, 2, 0, 3, 1, Genome.AGGRESSION, 1,
-                Genome.HUNGRY + Genome.Sense.PREY.ordinal(), 1);
-    }
-
     /** A world with nobody in it. */
     private static Simulation empty(long seed) {
         Simulation world = new Simulation(seed);
@@ -52,9 +39,7 @@ final class Checks {
     }
 
     private static Organism put(Simulation world, long id, Genome genome, float x, float y, int reserve) {
-        Species species = new Species(500 + (int) id, world.getSpecies().get(0), genome, 0, world.getSpecies());
-        species.living = 1;
-        Organism o = new Organism(id, null, null, genome, genome, species, world.getTick());
+        Organism o = new Organism(id, null, null, genome, genome, world.getTick());
         o.x = x;
         o.y = y;
         o.setHeading(0);
@@ -63,6 +48,16 @@ final class Checks {
         // A meteorite that hits nobody: it makes the world notice the newcomer.
         world.meteorite(0, 0, 0);
         return o;
+    }
+
+    private static Organism last(Simulation world) {
+        return world.getOrganisms().get(world.getOrganisms().size() - 1);
+    }
+
+    private static void run(Simulation world, int ticks) {
+        for (int i = 0; i < ticks; i++) {
+            world.tick();
+        }
     }
 
     private static void dice() {
@@ -87,79 +82,112 @@ final class Checks {
     private static void genomes() {
         Dice dice = new Dice(2);
         Genome genome = Genome.ancestor();
-        boolean inside = true;
+        boolean legal = true;
         boolean whole = true;
+        boolean written = true;
+        int longest = 0;
+        int empties = 0;
         for (int i = 0; i < 20000; i++) {
             genome = Genome.child(genome, genome, dice);
-            float sum = 0;
-            for (int gene = 0; gene < Genome.COUNT; gene++) {
-                inside &= genome.get(gene) >= 0 && genome.get(gene) <= 1;
+            for (Stimulus stimulus : Stimulus.ALL) {
+                int length = genome.getLength(stimulus);
+                longest = Math.max(longest, length);
+                empties += length == 0 ? 1 : 0;
+                for (int gene = 0; gene < length; gene++) {
+                    legal &= stimulus.allows(genome.get(stimulus, gene));
+                }
             }
+            float sum = 0;
             for (int food = 0; food < Food.COUNT; food++) {
                 sum += genome.getDiet(food);
             }
-            whole &= Math.abs(sum - 1) < 1e-3;
+            whole &= genome.getFoods() > 0 && Math.abs(sum - 1) < 1e-3;
+            written &= Genome.read(genome.toString()).toString().equals(genome.toString());
         }
-        check("20000 generations of mutation stay between 0 and 1", inside);
-        check("the diet always adds up to one", whole);
-        Genome yellow = genome(0, 1, 1, 0, 2, 0, 3, 0);
-        Genome mixed = genome(0, 1, 1, 1, 2, 1, 3, 0);
-        float all = mixed.getDigestion(0) + mixed.getDigestion(1) + mixed.getDigestion(2);
-        Genome mean = Genome.average(List.of(yellow, genome(0, 0, 1, 0.2, 2, 0, 3, 0, Genome.ROAM, 0.9)));
-        check("the mean of two diets is half of each, whatever the size of the genes",
-                Math.abs(mean.getDiet(0) - 0.5) < 1e-4 && Math.abs(mean.getDiet(1) - 0.5) < 1e-4
-                        && Math.abs(mean.get(Genome.ROAM) - 0.7) < 1e-4);
-        check("a specialist digests its plant whole, a generalist less of each than its share",
-                Math.abs(yellow.getDigestion(0) - 1) < 1e-4 && all < 0.7f);
+        check("20000 generations hold only genes their chains may have", legal);
+        check("the diet is never empty and adds up to one", whole);
+        check("chains empty and fill again, up to " + longest + " genes",
+                empties > 0 && longest > 10 && longest <= Genome.LONGEST);
+        check("a genome can be written and read back", written);
     }
 
-    private static void kinship() {
+    private static void inheritance() {
         Dice dice = new Dice(3);
-        Genome a = Genome.ancestor();
-        boolean agree = true;
-        boolean mirror = true;
-        for (int i = 0; i < 20000; i++) {
-            Genome b = Genome.child(i % 500 == 0 ? Genome.ancestor() : a, a, dice);
-            float d = a.distance(b);
-            float limit = dice.unit() * 0.4f;
-            agree &= Math.abs(d - limit) < 1e-4 || a.isWithin(b, limit) == d < limit;
-            mirror &= Math.abs(d - b.distance(a)) < 1e-6;
-            a = b;
+        Genome father = Genome.read("YYYYYYYY yellow:EA,EA,EA,EA,EA,EA,EA,EA");
+        Genome mother = Genome.read("GGGGGGGG yellow:AD,AD,AD,AD");
+        int mixed = 0;
+        int strange = 0;
+        double length = 0;
+        int births = 5000;
+        for (int i = 0; i < births; i++) {
+            Genome child = Genome.child(father, mother, dice);
+            mixed += child.count(Action.EAT) > 0 && child.count(Action.ADVANCE) > 0 ? 1 : 0;
+            strange += child.count(Action.TURN_LEFT);
+            length += child.getLength(Stimulus.YELLOW) / (double) births;
         }
-        check("the quick test of kinship agrees with the distance", agree);
-        check("distance is the same both ways", mirror);
-        check("grazers of different pastures are not kin", genome(0, 1, 1, 0, 2, 0)
-                .distance(genome(0, 0, 1, 1, 2, 0)) > Simulation.KIN_DISTANCE);
+        check("a child has genes of both parents", mixed > births / 2);
+        check("mutations happen, and are few", strange > 0 && strange < births / 5);
+        check("its chains are as long as the mean of theirs", Math.abs(length - 6) < 0.3);
     }
 
-    /** Alone with one stranger ahead: who seeks turns less away than who flees. */
+    private static void kinds() {
+        Genome yellow = Genome.read("YYYY");
+        Genome mixed = Genome.read("YGB");
+        Genome half = Genome.read("YYMM prey:AT");
+        Genome less = Genome.read("YYYMM prey:AT");
+        check("a specialist digests its plant whole, a generalist less of all than its share",
+                Math.abs(yellow.getDigestion(0) - 1) < 1e-4
+                        && mixed.getDigestion(0) + mixed.getDigestion(1) + mixed.getDigestion(2) < 0.7f);
+        check("with half its diet of meat it is a carnivore, and plants are of no use to it",
+                half.isCarnivore() && half.getDigestion(0) == 0 && half.isHunter());
+        check("a herbivore can carry the genes of a hunter, silent",
+                !less.isCarnivore() && !less.isHunter() && !Stimulus.PREY.isFeltBy(false));
+    }
+
+    /** With a hunter six cells ahead, who turns to it gets closer and who turns away gets far. */
     private static void senses() {
-        int neutral = Genome.HUNGRY;
-        double[] blind = new double[4 * Genome.Sense.COUNT];
-        for (int i = 0; i < 2 * Genome.Sense.COUNT; i++) {
-            blind[2 * i] = neutral + i;
-            blind[2 * i + 1] = 0.5;
+        double[] end = new double[2];
+        String[] answers = { "TT,AD", "TA,AD" };
+        for (int i = 0; i < 2; i++) {
+            Simulation world = empty(1);
+            Organism o = put(world, 1, Genome.read("YYYY hunter:" + answers[i]), 100, 100, 1500);
+            Organism hunter = put(world, 2, Genome.read("MMMM"), 106, 100, 1500);
+            run(world, 96);
+            end[i] = Math.hypot(world.world.deltaX(o.x, hunter.x), world.world.deltaY(o.y, hunter.y));
         }
-        for (int fear = 0; fear < 2; fear++) {
-            double[] genes = Arrays.copyOf(blind, blind.length + 4);
-            genes[blind.length] = Genome.HUNGRY + Genome.Sense.THREAT.ordinal();
-            genes[blind.length + 1] = fear == 1 ? 0 : 1;
-            genes[blind.length + 2] = Genome.SATED + Genome.Sense.THREAT.ordinal();
-            genes[blind.length + 3] = fear == 1 ? 0 : 1;
-            double end = 0;
-            for (int i = 0; i < 6; i++) {
-                Simulation world = empty(1);
-                Organism o = put(world, 6 + i, genome(genes), 100, 100, 1500);
-                Organism other = put(world, 60 + i, genome(0, 0, 1, 0, 2, 0, 3, 1, Genome.AGGRESSION, 0,
-                        Genome.GRAZE, 0, Genome.ROAM, 0, Genome.RUSH, 0), 108, 100, 1500);
-                for (int t = 0; t < 30; t++) {
-                    world.tick();
+        check("TURN_TO comes closer to a hunter and TURN_AWAY gets away", end[0] < 5 && end[1] > 8);
+
+        Simulation world = empty(1);
+        Genome lonely = Genome.read("YYYY mate:TL alone:TR");
+        Organism o = put(world, 1, lonely, 300, 100, 1500);
+        put(world, 3, Genome.read("MMMM"), 306, 100, 1500);
+        run(world, Simulation.TURN_TICKS);
+        check("alone is having no mate in sight, whoever else is there",
+                o.feels(Stimulus.ALONE) && !o.feels(Stimulus.MATE) && o.stranger != null);
+        put(world, 4, STONE, 300, 104, 1500);
+        run(world, Simulation.TURN_TICKS);
+        check("and with one it is not", o.feels(Stimulus.MATE) && !o.feels(Stimulus.ALONE));
+    }
+
+    /** The panel lights the genes with this. */
+    private static void turns() {
+        Simulation world = empty(3);
+        Organism o = put(world, 1, Genome.read("YYYY alone:AD,TL,TR nothing:TL,TL"), 100, 100, 1500);
+        while ((world.getTick() + o.id) % Simulation.TURN_TICKS != 0) {
+            world.tick();
+        }
+        StringBuilder story = new StringBuilder();
+        for (int t = 0; t < Simulation.TURN_TICKS; t++) {
+            world.tick();
+            for (int gene = 0; gene < 3; gene++) {
+                if (o.isObeying(Stimulus.ALONE, gene)) {
+                    story.append(gene);
                 }
-                end += Math.hypot(world.world.deltaX(o.x, other.x), world.world.deltaY(o.y, other.y)) / 6;
             }
-            check((fear == 1 ? "who fears meat eaters gets away from one" : "who likes them gets closer")
-                    + " (from 8 to " + Math.round(end * 10) / 10.0 + " cells)", fear == 1 ? end > 10 : end < 6);
         }
+        check("a turn obeys its chain once, in order", story.toString().equals("012"));
+        check("only what is felt is obeyed", o.feels(Stimulus.ALONE) && !o.feels(Stimulus.NOTHING));
+        check("left and right cancel out", Math.abs(o.goal) < 1e-5 && o.speed > 0);
     }
 
     private static void meals() {
@@ -174,88 +202,86 @@ final class Checks {
         ground.addSoil(cell, taken);
         check("and loses nothing", world.getMatter() == before);
 
-        world.world.dropMeat(50, 50, 9000);
-        Organism grazer = put(world, 1, genome(3, 0), 50, 50, 1000);
-        int meat = ground.getMeat(cell);
-        for (int i = 0; i < 5; i++) {
-            world.tick();
+        int[] gains = new int[2];
+        String[] genomes = { "YYYY meat:EA", "MMMM meat:EA" };
+        for (int i = 0; i < 2; i++) {
+            world = empty(4);
+            Organism o = put(world, 1, Genome.read(genomes[i]), 50, 50, 1000);
+            world.world.dropMeat(50, 50, 9000);
+            // Without grass, so that only the meat counts.
+            for (int j = 0; j < 9; j++) {
+                int near = world.world.cell(50 + j % 3 - 1, 50 + j / 3 - 1);
+                world.world.addSoil(near, world.world.graze(near, 100000));
+            }
+            run(world, 2 * Simulation.TURN_TICKS);
+            gains[i] = o.reserve - 1000;
         }
-        check("who has no talent for meat leaves it alone", grazer.reserve > 0 && ground.getMeat(cell) > meat * 0.9);
-        Organism scavenger = put(world, 2, hunter(), 50, 50, 1000);
-        world.tick();
-        world.tick();
-        check("who has it fills up fast", scavenger.reserve > 1250);
+        check("meat is nothing to a pure herbivore and a feast to a carnivore", gains[0] < 150 && gains[1] > 1000);
+
+        world = empty(4);
+        Organism full = put(world, 1, HUNTER, 50, 50, Organism.RESERVE_MAX - 10);
+        world.world.dropMeat(50, 50, 9000);
+        boolean fits = true;
+        for (int t = 0; t < 50; t++) {
+            world.tick();
+            fits &= full.reserve <= Organism.RESERVE_MAX;
+        }
+        check("nobody holds more than it can", fits);
     }
 
     private static void wounds() {
         Simulation world = empty(5);
-        Organism hunter = put(world, 1, hunter(), 100, 100, 200);
-        Organism prey = put(world, 2, genome(3, 0), 102, 100, 1200);
+        Organism hunter = put(world, 1, HUNTER, 100, 100, 1000);
+        Organism prey = put(world, 2, STONE, 105, 100, 700);
         long before = world.getMatter();
-        for (int i = 0; i < 60 && !prey.dead; i++) {
+        int hungriest = hunter.reserve;
+        for (int i = 0; i < 100 && !prey.dead; i++) {
+            hungriest = Math.min(hungriest, hunter.reserve);
             world.tick();
         }
-        for (int i = 0; i < 20; i++) {
-            world.tick();
-        }
-        check("a hungry hunter kills a grazer at hand and eats it", prey.dead && world.getKilled() == 1
-                && hunter.reserve > 200);
+        check("a hunter kills a grazer at hand and feeds on it", prey.dead && world.getKilled() == 1
+                && hunter.reserve > hungriest + 100);
         check("a hunt neither makes nor loses matter", world.getMatter() == before);
 
         world = empty(5);
-        put(world, 1, genome(Genome.AGGRESSION, 1, 3, 0), 100, 100, 200);
-        Organism other = put(world, 2, genome(0, 1, 1, 0, 2, 0, 3, 0), 101, 100, 1200);
-        for (int i = 0; i < 60; i++) {
-            world.tick();
-        }
-        check("aggression without teeth does nothing", world.getKilled() == 0 && other.reserve > 500);
+        put(world, 1, HUNTER, 100, 100, 1000);
+        put(world, 2, HUNTER, 101, 100, 1000);
+        run(world, 60);
+        check("carnivores do not attack each other", world.getKilled() == 0 && world.getOrganisms().size() == 2);
     }
 
     private static void births() {
         Simulation world = empty(6);
-        Genome early = genome(Genome.SPLIT, 0);
-        Organism father = put(world, 1, early, 100, 100, 1400);
-        Organism mother = put(world, 2, early, 104, 100, 600);
-        // Time to look around before splitting, as every newborn has.
-        father.rest = 7;
+        Organism father = put(world, 1, Genome.read("YYYY mate:SP"), 100, 100, 2500);
+        Organism mother = put(world, 2, STONE, 104, 100, 1800);
         long before = world.getMatter();
-        for (int i = 0; i < 12 && world.getBirths() == 0; i++) {
+        for (int i = 0; i < 24 && world.getBirths() == 0; i++) {
             world.tick();
         }
-        Organism child = world.getOrganisms().get(world.getOrganisms().size() - 1);
-        check("with kin near, a child has two parents", child.fatherId == father.id && child.motherId == mother.id
-                && child.generation == 1 && father.children == 1);
+        Organism child = last(world);
+        check("with a mate at hand a child has two parents", child.fatherId == father.id
+                && child.motherId == mother.id && child.generation == 1 && father.children == 1);
+        check("and both pay for it", mother.reserve < 1200 && father.reserve < 2000);
         check("a birth neither makes nor loses matter", world.getMatter() == before);
 
         world = empty(6);
-        put(world, 1, early, 100, 100, 1400);
-        put(world, 2, genome(0, 1, 1, 0, 2, 0, 3, 0), 104, 100, 600);
-        for (int i = 0; i < 12 && world.getBirths() == 0; i++) {
+        put(world, 1, GRAZER, 100, 100, 2500);
+        put(world, 2, Genome.read("MMMM"), 104, 100, 1800);
+        for (int i = 0; i < 24 && world.getBirths() == 0; i++) {
             world.tick();
         }
-        child = world.getOrganisms().get(world.getOrganisms().size() - 1);
-        check("with only strangers near, it has one", child.fatherId == 1 && child.motherId == 1);
-    }
-
-    private static void torus() {
-        World world = new Simulation(7).world;
-        check("the short way round crosses the edge", world.deltaX(398, 3) == 5 && world.deltaY(3, 398) == -5);
-        boolean inside = true;
-        for (float x : new float[] { -1e-9f, -0.3f, 0, 399.99f, 400, 400.4f }) {
-            float wrapped = world.wrapX(x);
-            inside &= wrapped >= 0 && wrapped < 400;
-        }
-        check("every place wraps inside the world", inside);
+        check("with nobody of its kind it has one", world.getBirths() == 1 && last(world).fatherId == 1
+                && last(world).motherId == 1);
     }
 
     /** A living world, looked at in full every so often. */
-    private static void matterAndCounters() {
+    private static void matter() {
         Simulation world = new Simulation(8);
         long matter = world.getMatter();
         boolean kept = true;
         boolean sane = true;
         boolean counted = true;
-        for (int t = 1; t <= 5000; t++) {
+        for (int t = 1; t <= 4000; t++) {
             world.tick();
             if (t == 2500) {
                 world.meteorite(200, 200, 50);
@@ -275,24 +301,27 @@ final class Checks {
             for (Food kind : Food.ALL) {
                 counted &= food[kind.ordinal()] == ground.getTotal(kind);
             }
-            Set<Species> present = new HashSet<>();
-            int[] heads = new int[world.getSpecies().size()];
             for (Organism o : world.getOrganisms()) {
-                present.add(o.species);
-                heads[o.species.id]++;
                 sane &= !o.dead && o.reserve > 0 && o.reserve <= Organism.RESERVE_MAX && o.x >= 0 && o.x < 400
                         && o.y >= 0 && o.y < 400;
             }
-            counted &= present.equals(new HashSet<>(world.getLivingSpecies()));
-            for (Species s : world.getSpecies()) {
-                counted &= s.living == heads[s.id];
-            }
         }
-        check("matter is the same to the last unit after 5000 ticks and a meteorite", kept);
+        check("matter is the same to the last unit after 4000 ticks and a meteorite", kept);
         check("nothing is negative, too full or out of the world", sane);
-        check("smells and head counts match a recount", counted);
-        check("one ancestor has become several species (" + world.getLivingSpecies().size() + ")",
-                world.getLivingSpecies().size() > 3);
+        check("smells match a recount", counted);
+        double genes = world.getOrganisms().stream().mapToInt(o -> o.genome.getSize()).average().orElse(0);
+        check("the chains of the ancestor have grown", genes > 1.3 * Genome.ancestor().getSize());
+    }
+
+    private static void torus() {
+        World world = new Simulation(7).world;
+        check("the short way round crosses the edge", world.deltaX(398, 3) == 5 && world.deltaY(3, 398) == -5);
+        boolean inside = true;
+        for (float x : new float[] { -1e-9f, -0.3f, 0, 399.99f, 400, 400.4f }) {
+            float wrapped = world.wrapX(x);
+            inside &= wrapped >= 0 && wrapped < 400;
+        }
+        check("every place wraps inside the world", inside);
     }
 
     private static long print(Simulation world) {
@@ -319,24 +348,5 @@ final class Checks {
         }
         check("a seed repeats its story, watched or not and with all the cores", print(one) == print(two));
         check("another seed tells another", print(one) != print(other));
-    }
-
-    private static void history() {
-        Simulation world = new Simulation(12);
-        History history = new History();
-        history.sample(world);
-        for (int t = 0; t < 600; t++) {
-            world.tick();
-            history.sample(world);
-        }
-        int[] pixels = new int[100 * 50];
-        int[] owner = history.paint(pixels, 100, 50, world.getSpecies(), null, 0);
-        while (world.getTick() < 5000) {
-            world.tick();
-        }
-        Set<String> names = new HashSet<>();
-        world.getSpecies().forEach(s -> names.add(s.name));
-        check("no two species share a name", names.size() == world.getSpecies().size());
-        check("the tree of life starts with the ancestor", owner[49 * 100] == 0);
     }
 }

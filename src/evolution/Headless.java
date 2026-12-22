@@ -16,7 +16,7 @@ final class Headless {
         }
         long ticks = Long.parseLong(args[1]);
         Simulation simulation = new Simulation(Long.parseLong(args[0]), args.length > 2 && args[2].equals("neutral"));
-        System.out.println("tick,bacteria,yellow,green,blue,carnivores,species,pureness,roam,births,starved,killed,"
+        System.out.println("tick,herbivores,carnivores,hunters,genes,pureness,births,starved,killed,"
                 + "plants,meat,soil,matter");
         write(simulation);
         while (simulation.getTick() < ticks) {
@@ -28,21 +28,24 @@ final class Headless {
     }
 
     private static void write(Simulation simulation) {
-        int[] census = new int[Food.COUNT];
+        int carnivores = 0;
+        int hunters = 0;
+        double genes = 0;
         double pureness = 0;
-        double roam = 0;
         for (Organism o : simulation.getOrganisms()) {
-            Food favourite = o.genome.getFavourite();
-            census[favourite.ordinal()]++;
-            pureness += o.genome.getDiet(favourite.ordinal());
-            roam += o.genome.get(Genome.ROAM);
+            genes += o.genome.getSize();
+            if (o.genome.isCarnivore()) {
+                carnivores++;
+                hunters += o.genome.isHunter() ? 1 : 0;
+            } else {
+                pureness += o.genome.getDiet(o.genome.getPasture().ordinal()) / (1 - o.genome.getMeat());
+            }
         }
-        int living = Math.max(1, simulation.getOrganisms().size());
-        long common = simulation.getLivingSpecies().stream().filter(s -> s.living >= 10).count();
+        int living = simulation.getOrganisms().size();
         World world = simulation.world;
-        System.out.printf(Locale.ROOT, "%d,%d,%d,%d,%d,%d,%d,%.3f,%.3f,%d,%d,%d,%d,%d,%d,%d%n", simulation.getTick(),
-                simulation.getOrganisms().size(), census[0], census[1], census[2], census[3], common,
-                pureness / living, roam / living, simulation.getBirths(), simulation.getStarved(),
+        System.out.printf(Locale.ROOT, "%d,%d,%d,%d,%.1f,%.3f,%d,%d,%d,%d,%d,%d,%d%n", simulation.getTick(),
+                living - carnivores, carnivores, hunters, genes / Math.max(1, living),
+                pureness / Math.max(1, living - carnivores), simulation.getBirths(), simulation.getStarved(),
                 simulation.getKilled(), world.getTotal(Food.YELLOW) + world.getTotal(Food.GREEN)
                         + world.getTotal(Food.BLUE), world.getTotal(Food.MEAT), world.getTotalSoil(),
                 simulation.getMatter());

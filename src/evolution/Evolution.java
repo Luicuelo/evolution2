@@ -26,11 +26,12 @@ public class Evolution extends Application {
     private static final long TICK_NANOS = 1_000_000_000L / 60;
     /** What a frame may spend living, so that the picture never stops to wait for it. */
     private static final long LIFE_NANOS = 11_000_000;
-    private static final int[] SPEEDS = { 1, 2, 4, 16 };
+    /** In eighths of a tick per frame. */
+    private static final int[] SPEEDS = { 1, 8, 16, 32, 128 };
     private static final float METEORITE = 60;
 
-    private final WorldView view = new WorldView(800, this::picked);
-    private final Dashboard dashboard = new Dashboard(this::pickSpecies);
+    private final WorldView view = new WorldView(824, organism -> showPanels());
+    private final Dashboard dashboard = new Dashboard();
     private final Inspector inspector = new Inspector();
     private final History history = new History();
 
@@ -101,7 +102,7 @@ public class Evolution extends Application {
         });
         HBox toolbar = new HBox(6, play, step, gap());
         for (int speed : SPEEDS) {
-            toolbar.getChildren().add(toggle(speed == 16 ? "Max" : "x" + speed, speed, speeds, speed == 1));
+            toolbar.getChildren().add(toggle(speed == 128 ? "Max" : speed < 8 ? "x1/" + 8 / speed : "x" + speed / 8, speed, speeds, speed == 8));
         }
         toolbar.getChildren().add(gap());
         for (Painter.Mode mode : Painter.Mode.values()) {
@@ -145,7 +146,7 @@ public class Evolution extends Application {
                     step();
                 }
             }
-            case DIGIT1, DIGIT2, DIGIT3 -> modes.selectToggle(modes.getToggles().get(event.getCode().ordinal()
+            case DIGIT1, DIGIT2 -> modes.selectToggle(modes.getToggles().get(event.getCode().ordinal()
                     - javafx.scene.input.KeyCode.DIGIT1.ordinal()));
             case M -> meteorite();
             default -> {
@@ -163,23 +164,22 @@ public class Evolution extends Application {
         if (running) {
             owed += passed * (int) speeds.getSelectedToggle().getUserData();
             long stop = System.nanoTime() + LIFE_NANOS;
-            boolean sampled = false;
-            while (owed >= TICK_NANOS) {
-                owed -= TICK_NANOS;
+            while (owed >= 8 * TICK_NANOS) {
+                owed -= 8 * TICK_NANOS;
                 simulation.tick();
-                sampled |= history.sample(simulation);
+                history.sample(simulation);
                 if (System.nanoTime() > stop) {
                     // It cannot keep up with the speed asked for: time is lost, not piled up.
                     owed = 0;
                 }
             }
-            if (sampled) {
-                dashboard.showTree(simulation, history, view.painter.highlight);
-            }
         }
         view.paint();
         if (frame++ % 6 == 0) {
             showPanels();
+        } else if (view.painter.selected != null) {
+            // Its genes light up tick by tick.
+            inspector.show(view.painter.selected, simulation);
         }
         if (now - rateSince > 1_000_000_000L) {
             rate.setText(running ? Math.round((simulation.getTick() - rateTick) * 1e9 / (now - rateSince))
@@ -190,8 +190,8 @@ public class Evolution extends Application {
     }
 
     private void showPanels() {
-        dashboard.show(simulation, view.painter.highlight);
-        inspector.show(view.painter.selected, view.painter.highlight, simulation);
+        dashboard.show(simulation, history);
+        inspector.show(view.painter.selected, simulation);
     }
 
     private void setRunning(boolean running) {
@@ -203,9 +203,7 @@ public class Evolution extends Application {
 
     private void step() {
         simulation.tick();
-        if (history.sample(simulation)) {
-            dashboard.showTree(simulation, history, view.painter.highlight);
-        }
+        history.sample(simulation);
     }
 
     // ---- Worlds -----------------------------------------------------------------------------
@@ -225,7 +223,6 @@ public class Evolution extends Application {
         history.clear();
         history.sample(simulation);
         view.setSimulation(simulation);
-        dashboard.showTree(simulation, history, null);
         seedLabel.setText("seed " + seed);
         rateTick = 0;
         owed = 0;
@@ -239,26 +236,5 @@ public class Evolution extends Application {
         simulation.meteorite(x, y, METEORITE);
         view.flash(x, y, METEORITE);
         seedLabel.setText("seed " + seed + " (altered)");
-    }
-
-    // ---- Choosing ---------------------------------------------------------------------------
-
-    private void picked(Organism organism) {
-        if (organism == null) {
-            pickSpecies(null);
-        }
-        showPanels();
-    }
-
-    /** Picks a species out, or lets it go if it was the one. */
-    private void pickSpecies(Species species) {
-        Painter painter = view.painter;
-        // With a bacterium on the panel, the click asks to see its species, not to let it go.
-        boolean again = species == painter.highlight && painter.selected == null;
-        painter.highlight = again ? null : species;
-        view.choose(null);
-        dashboard.showTree(simulation, history, painter.highlight);
-        view.paint();
-        showPanels();
     }
 }

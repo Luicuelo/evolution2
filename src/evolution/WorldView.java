@@ -68,7 +68,6 @@ final class WorldView extends Pane {
         this.simulation = simulation;
         flash = 0;
         choose(null);
-        painter.highlight = null;
     }
 
     /** The bacterium to ring and follow, or null. */

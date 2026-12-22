@@ -1,14 +1,12 @@
 package evolution;
 
-/** One bacterium: where it is, what it carries and what it has decided to do. */
+/** One bacterium: where it is, what it carries and the orders its genes have given it. */
 final class Organism {
-    /** Matter of the body itself: the mother pays it and the corpse gives it back. */
+    /** Matter of the body itself: the father pays it and the corpse gives it back. */
     static final int BODY = 700;
     static final int RESERVE_MAX = 4000;
-    private static final int SPLIT_MIN = 1300;
-    private static final int SPLIT_RANGE = 2000;
-    /** Cells per tick at full gene. */
-    static final float SPEED = 0.6f;
+    /** The reserve it takes to split. */
+    static final int SPLIT_RESERVE = 1900;
 
     final long id;
     final long fatherId;
@@ -18,7 +16,6 @@ final class Organism {
     final Genome genome;
     /** What rules the body: its genome, but in a neutral world, where genes do nothing. */
     final Genome body;
-    final Species species;
 
     float x;
     float y;
@@ -27,28 +24,33 @@ final class Organism {
     /** Where the heading points; kept because it is asked for all the time. */
     float cos;
     float sin;
+    /** Where it is turning to: the genes order at once, the body takes its time. */
     float goal;
     float speed;
     int reserve;
     int children;
-    boolean eating;
-    boolean alarmed;
     boolean dead;
-    int rest;
 
-    /** The nearest of each, as seen the last time it looked. */
+    /** The place each food smells strongest from, as seen at the start of the turn. */
+    final float[] foodX = new float[Food.COUNT];
+    final float[] foodY = new float[Food.COUNT];
+    /** The nearest of its kind and of the other, or null. */
     Organism mate;
     Organism stranger;
 
+    /** The orders of this turn: the stimulus in the high byte and the place in its chain in the low one. */
+    private short[] orders = new short[16];
+    private int size;
+    private int done;
+    private int last;
 
-    Organism(long id, Organism father, Organism mother, Genome genome, Genome body, Species species, long born) {
+    Organism(long id, Organism father, Organism mother, Genome genome, Genome body, long born) {
         this.id = id;
         fatherId = father == null ? 0 : father.id;
         motherId = mother == null ? 0 : mother.id;
         generation = father == null ? 0 : father.generation + 1;
         this.genome = genome;
         this.body = body;
-        this.species = species;
         this.born = born;
     }
 
@@ -58,14 +60,72 @@ final class Organism {
         sin = (float) Math.sin(angle);
     }
 
-    /** The reserve at which it splits. */
-    int getSplitReserve() {
-        return SPLIT_MIN + Math.round(SPLIT_RANGE * body.get(Genome.SPLIT));
+    // ---- The orders of the turn -------------------------------------------------------------
+
+    void forget() {
+        size = 0;
+        done = 0;
+        last = 0;
     }
 
-    /** 0 when it is ready to split, 1 when it is starving. */
-    float getHunger() {
-        return Math.max(0, 1 - reserve / (float) getSplitReserve());
+    /** Puts a whole chain after the orders there are. */
+    void obey(Stimulus stimulus) {
+        int length = body.getLength(stimulus);
+        if (size + length > orders.length) {
+            orders = java.util.Arrays.copyOf(orders, 2 * (size + length));
+        }
+        for (int i = 0; i < length; i++) {
+            orders[size++] = (short) (stimulus.ordinal() << 8 | i);
+        }
+    }
+
+    int getOrders() {
+        return size;
+    }
+
+    /** To be called every tick before taking the orders of that tick. */
+    void startTick() {
+        last = done;
+    }
+
+    /** The next order, or -1. */
+    int takeOrder() {
+        return done < size ? orders[done++] : -1;
+    }
+
+    static Stimulus getStimulus(int order) {
+        return Stimulus.ALL[order >> 8];
+    }
+
+    static int getPlace(int order) {
+        return order & 0xFF;
+    }
+
+    /** Whether the chain of a stimulus is among the orders of this turn. */
+    boolean feels(Stimulus stimulus) {
+        for (int i = 0; i < size; i++) {
+            if (orders[i] >> 8 == stimulus.ordinal()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a gene is one of those obeyed in the last tick. */
+    boolean isObeying(Stimulus stimulus, int place) {
+        for (int i = last; i < done; i++) {
+            if (orders[i] == (stimulus.ordinal() << 8 | place)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ---- Its looks --------------------------------------------------------------------------
+
+    /** 0 when it is starving, 1 when it is ready to split. */
+    float getFullness() {
+        return Math.min(1, reserve / (float) SPLIT_RESERVE);
     }
 
     /** Cells from end to end: the well fed are longer. */

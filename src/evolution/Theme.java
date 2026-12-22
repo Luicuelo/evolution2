@@ -5,7 +5,6 @@ import java.util.Base64;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
-import javafx.scene.text.FontPosture;
 import javafx.scene.text.FontWeight;
 
 /** The looks shared by all the panels. */
@@ -13,6 +12,7 @@ final class Theme {
     static final int PANEL_RGB = 0x12151D;
     static final int PANEL_WIDTH = 344;
     static final Color PANEL = color(PANEL_RGB);
+    static final Color WELL = Color.web("#0B0D13");
     static final Color TRACK = Color.web("#242935");
     static final Color TEXT = Color.web("#E6E8EE");
     static final Color SOFT = Color.web("#8D94A5");
@@ -20,7 +20,7 @@ final class Theme {
     static final Color REPEL = Color.web("#F0796B");
     static final Font SMALL = Font.font("Segoe UI", 11);
     static final Font BODY = Font.font("Segoe UI", 12.5);
-    static final Font NAME = Font.font("Segoe UI", FontWeight.SEMI_BOLD, FontPosture.ITALIC, 12.5);
+    static final Font CODE = Font.font("Segoe UI", FontWeight.BOLD, 10);
     static final Font HEAD = Font.font("Segoe UI", FontWeight.SEMI_BOLD, 12.5);
     static final Font BIG = Font.font("Segoe UI", FontWeight.BOLD, 20);
 
@@ -50,15 +50,5 @@ final class Theme {
         pen.setFont(font);
         pen.setFill(color);
         pen.fillText(text, x, y);
-    }
-
-    /** The four parts of a diet as one bar. */
-    static void drawDiet(GraphicsContext pen, Genome genome, double x, double y, double width, double height) {
-        for (Food food : Food.ALL) {
-            double part = genome.getDiet(food.ordinal()) * width;
-            pen.setFill(color(food.rgb));
-            pen.fillRect(x, y, part, height);
-            x += part;
-        }
     }
 }

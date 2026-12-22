@@ -14,6 +14,6 @@ $runs | ForEach-Object -ThrottleLimit $Jobs -Parallel {
     $csv = & $using:Java -XX:+UseSerialGC '-Djava.util.concurrent.ForkJoinPool.common.parallelism=1' -cp $using:bin evolution.Headless $_.Seed $using:Ticks $_.Kind
     if ($LASTEXITCODE -ne 0) { throw "seed $($_.Seed) failed" }
     $last = ($csv | ConvertFrom-Csv)[-1]
-    [pscustomobject]@{ world = $_.Kind; seed = $_.Seed; bacteria = $last.bacteria; yellow = $last.yellow; green = $last.green
-        blue = $last.blue; carnivores = $last.carnivores; species = $last.species; pureness = $last.pureness }
+    [pscustomobject]@{ world = $_.Kind; seed = $_.Seed; herbivores = $last.herbivores; carnivores = $last.carnivores
+        hunters = $last.hunters; genes = $last.genes; pureness = $last.pureness; killed = $last.killed }
 } | Sort-Object world, seed | Format-Table -AutoSize

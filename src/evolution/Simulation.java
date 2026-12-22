@@ -1,64 +1,57 @@
 package evolution;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 
 /** The life on the ground. A seed always gives the same story. */
 final class Simulation {
     static final int WIDTH = 400;
     static final int HEIGHT = 400;
+    /** Every bacterium looks around and reads its genes once in this many ticks. */
+    static final int TURN_TICKS = 12;
 
     private static final int FOUNDERS = 150;
     private static final int FOUNDER_RESERVE = 1500;
 
-    /** Units per tick of being alive, and of moving, by the square of the speed. */
-    private static final int BASAL = 6;
-    private static final float MOVING = 45;
+    /** Units per tick of being alive; meat eaters burn up to twice as much. */
+    private static final int BASAL = 8;
     /** Age in ticks at which being alive costs twice as much; it keeps growing by the square. */
     private static final float OLD_AGE = 1500;
-    private static final int GRAZE_BITE = 90;
-    /** A mouthful of meat for a full carnivore; the rest tear off what they are fit to digest. */
-    private static final int MEAT_BITE = 200;
-    private static final float MEAT_KEPT = 0.85f;
-    /** A bite giving less than this is not worth stopping for. */
-    private static final float MIN_GAIN = 4;
 
-    private static final int LOOK_TICKS = 6;
-    private static final float SIGHT = 13;
-    private static final int WAYS = 5;
-    private static final float WAY_ANGLE = 0.7f;
-    private static final float TURN = 0.16f;
+    /** What EAT takes from each of the nine cells around, for who eats nothing else. */
+    private static final int GRAZE_BITE = 90;
+    private static final int MEAT_BITE = 160;
+    /** The part of what is eaten that stays in the body; the rest is manure. */
+    private static final float KEPT = 0.85f;
+
+    /** Speed given by one ADVANCE, and the part of it left after a tick. */
+    private static final float PUSH = 0.30f;
+    private static final float GLIDE = 0.88f;
+    private static final float SPEED_MAX = 0.9f;
+    /** How much the body can turn in a tick, and how much TURN_LEFT and TURN_RIGHT ask for. */
+    private static final float SWING = 0.16f;
+    private static final float QUARTER = (float) (Math.PI / 4);
     private static final float TURN_AROUND = (float) (2 * Math.PI);
-    /** Relatedness: up to here two bacteria are kin, they may mate and never attack each other. */
-    static final float KIN_DISTANCE = 0.22f;
-    /** Distance to its founder from which a newborn is another species. */
-    static final float SPECIES_DISTANCE = 0.30f;
+
+    /** How far bacteria are seen, and how far food is smelled. */
+    static final float SIGHT = 11;
+    private static final float NOSE = 7;
+    /** How strong a food must smell to be felt. */
+    private static final float PLANT_SCENT = 0.15f;
+    private static final float MEAT_SCENT = 0.10f;
 
     private static final float REACH = 3.5f;
-    private static final int ATTACK_COST = 20;
-    private static final int ATTACK_REST = 12;
-    private static final int DAMAGE = 2200;
-    private static final int SPLIT_REST = 60;
+    private static final int DAMAGE = 1500;
 
     private static final int BUCKET = 8;
-
-    private static final float[] WAY_COS = new float[WAYS];
-    private static final float[] WAY_SIN = new float[WAYS];
-
-    static {
-        for (int way = 0; way < WAYS; way++) {
-            WAY_COS[way] = (float) Math.cos((way - WAYS / 2) * WAY_ANGLE);
-            WAY_SIN[way] = (float) Math.sin((way - WAYS / 2) * WAY_ANGLE);
-        }
-    }
 
     final World world;
     private final Dice dice;
     private final boolean neutral;
     private final List<Organism> organisms = new ArrayList<>();
     private final List<Organism> newborn = new ArrayList<>();
-    private final List<Species> species = new ArrayList<>();
-    private final List<Species> livingSpecies = new ArrayList<>();
     /** The bacteria sorted by bucket: those of bucket b are from first[b] to first[b + 1]. */
     private Organism[] near = {};
     private float[] nearX = {};
@@ -82,16 +75,14 @@ final class Simulation {
         dice = new Dice(seed);
         world = new World(WIDTH, HEIGHT, dice);
         Genome ancestor = Genome.ancestor();
-        Species first = found(null, ancestor);
         for (int i = 0; i < FOUNDERS; i++) {
-            Organism founder = new Organism(++lastId, null, null, ancestor, ancestor, first, 0);
+            Organism founder = new Organism(++lastId, null, null, ancestor, ancestor, 0);
             founder.x = dice.unit() * WIDTH;
             founder.y = dice.unit() * HEIGHT;
             founder.goal = dice.unit() * TURN_AROUND;
             founder.setHeading(founder.goal);
             founder.reserve = FOUNDER_RESERVE;
             organisms.add(founder);
-            enter(first);
         }
         arrange();
     }
@@ -101,8 +92,8 @@ final class Simulation {
     void tick() {
         world.grow(tick, dice);
         // Looking only reads the world and only writes in who looks: the order does not matter.
-        java.util.stream.IntStream.range(0, organisms.size()).parallel().mapToObj(organisms::get)
-                .filter(o -> (tick + o.id) % LOOK_TICKS == 0).forEach(this::look);
+        IntStream.range(0, organisms.size()).parallel().mapToObj(organisms::get)
+                .filter(o -> (tick + o.id) % TURN_TICKS == 0).forEach(this::startTurn);
         for (Organism organism : organisms) {
             if (!organism.dead) {
                 live(organism);
@@ -123,7 +114,7 @@ final class Simulation {
             nearX = new float[2 * size];
             nearY = new float[2 * size];
         }
-        java.util.Arrays.fill(first, 0);
+        Arrays.fill(first, 0);
         for (Organism o : organisms) {
             first[bucket((int) o.x / BUCKET, (int) o.y / BUCKET) + 1]++;
         }
@@ -139,8 +130,8 @@ final class Simulation {
             nearX[place] = o.x;
             nearY[place] = o.y;
         }
-        java.util.Arrays.fill(filled, 0);
-        java.util.Arrays.fill(near, size, near.length, null);
+        Arrays.fill(filled, 0);
+        Arrays.fill(near, size, near.length, null);
     }
 
     private static int bucket(int x, int y) {
@@ -148,31 +139,26 @@ final class Simulation {
     }
 
     private void live(Organism o) {
-        float pace = o.body.get(o.alarmed ? Genome.RUSH : o.eating ? Genome.GRAZE : Genome.ROAM);
-        o.speed += (pace * Organism.SPEED - o.speed) * 0.2f;
-        // The goal is never more than half a turn away from the heading.
+        // The genes of a turn are spread over its ticks: the longer the chains, the busier the life.
+        o.startTick();
+        for (int i = (o.getOrders() + TURN_TICKS - 1) / TURN_TICKS; i > 0 && o.reserve > 0; i--) {
+            int order = o.takeOrder();
+            if (order >= 0) {
+                obey(o, Organism.getStimulus(order), o.body.get(Organism.getStimulus(order), Organism.getPlace(order)));
+            }
+        }
         float off = o.goal - o.heading;
         if (off != 0) {
-            o.setHeading(Math.abs(off) <= TURN ? o.goal : o.heading + Math.copySign(TURN, off));
+            o.setHeading(Math.abs(off) <= SWING ? o.goal : o.heading + Math.copySign(SWING, off));
         }
         o.x = world.wrapX(o.x + o.cos * o.speed);
         o.y = world.wrapY(o.y + o.sin * o.speed);
+        o.speed *= GLIDE;
         float age = (tick - o.born) / OLD_AGE;
-        burn(o, dice.round(BASAL * (1 + age * age) + MOVING * o.speed * o.speed));
+        burn(o, dice.round(BASAL * (1 + o.body.getMeat()) * (1 + age * age)));
         if (o.reserve <= 0) {
             starved++;
             die(o);
-            return;
-        }
-        if (o.rest > 0) {
-            o.rest--;
-        }
-        eat(o);
-        if (o.stranger != null && o.rest == 0) {
-            attack(o);
-        }
-        if (o.reserve >= o.getSplitReserve() && o.rest == 0) {
-            split(o);
         }
     }
 
@@ -187,56 +173,58 @@ final class Simulation {
         o.dead = true;
         world.dropMeat(o.x, o.y, Organism.BODY + o.reserve);
         o.reserve = 0;
-        if (--o.species.living == 0) {
-            o.species.extinct = tick;
-            livingSpecies.remove(o.species);
+    }
+
+    // ---- Senses -----------------------------------------------------------------------------
+
+    /** Finds out what there is around, and lines up the chains that answer to it. */
+    private void startTurn(Organism o) {
+        o.forget();
+        for (Food food : Food.ALL) {
+            if (smell(o, food.ordinal())) {
+                o.obey(Stimulus.ALL[food.ordinal()]);
+            }
+        }
+        seeOthers(o);
+        if (o.mate != null) {
+            o.obey(Stimulus.MATE);
+        } else {
+            o.obey(Stimulus.ALONE);
+        }
+        if (o.stranger != null) {
+            o.obey(o.body.isCarnivore() ? Stimulus.PREY : Stimulus.HUNTER);
+        }
+        if (o.getOrders() == 0) {
+            o.obey(Stimulus.NOTHING);
         }
     }
 
-    // ---- Instinct ---------------------------------------------------------------------------
-
-    /** Adds up, for five ways ahead, how much all there is that way is wanted; and picks one. */
-    private void look(Organism o) {
-        Genome body = o.body;
-        float[] ways = new float[WAYS];
-        float[] wayX = new float[WAYS];
-        float[] wayY = new float[WAYS];
-        // Its own dice, not those of the world, so that nobody waits for a turn.
-        Dice whim = new Dice(o.id * 1_000_003 + tick);
-        float hunger = o.getHunger();
-        for (int way = 0; way < WAYS; way++) {
-            // The heading, turned by the angle of this way.
-            float cos = o.cos * WAY_COS[way] - o.sin * WAY_SIN[way];
-            float sin = o.sin * WAY_COS[way] + o.cos * WAY_SIN[way];
-            wayX[way] = cos;
-            wayY[way] = sin;
-            // A little restlessness, and a liking for going straight on.
-            float want = 0.03f * whim.unit() + (way == WAYS / 2 ? 0.02f : 0);
-            for (int food = 0; food < Food.COUNT; food++) {
-                want += body.getInstinct(food, hunger) * (world.getSmell(food, o.x + 5 * cos, o.y + 5 * sin)
-                        + world.getSmell(food, o.x + 11 * cos, o.y + 11 * sin)) / 2;
-            }
-            ways[way] = want;
-        }
-        lookAtOthers(o, hunger, ways, wayX, wayY);
-        int best = WAYS / 2;
-        for (int way = 0; way < WAYS; way++) {
-            if (ways[way] > ways[best]) {
-                best = way;
+    /** Smells a food here and at eight places around, and remembers where it is strongest. */
+    private boolean smell(Organism o, int food) {
+        float best = world.getSmell(food, o.x, o.y);
+        o.foodX[food] = o.x;
+        o.foodY[food] = o.y;
+        for (int i = 0; i < 8; i++) {
+            // Straight ahead first, and then to both sides: on a tie, the least turn.
+            float angle = o.heading + (i + 1) / 2 * QUARTER * (i % 2 == 0 ? 1 : -1);
+            float x = o.x + NOSE * (float) Math.cos(angle);
+            float y = o.y + NOSE * (float) Math.sin(angle);
+            float scent = world.getSmell(food, x, y);
+            if (scent > best) {
+                best = scent;
+                o.foodX[food] = x;
+                o.foodY[food] = y;
             }
         }
-        o.goal = o.heading + (best - WAYS / 2) * WAY_ANGLE;
+        return best > (food == Food.MEAT.ordinal() ? MEAT_SCENT : PLANT_SCENT);
     }
 
-    private void lookAtOthers(Organism o, float hunger, float[] ways, float[] wayX, float[] wayY) {
-        float toKin = o.body.getInstinct(Genome.Sense.KIN.ordinal(), hunger);
-        float toPrey = o.body.getInstinct(Genome.Sense.PREY.ordinal(), hunger);
-        float toThreat = o.body.getInstinct(Genome.Sense.THREAT.ordinal(), hunger);
+    private void seeOthers(Organism o) {
         o.mate = null;
         o.stranger = null;
-        float nearestMate = SIGHT;
-        float nearestStranger = SIGHT;
-        float alarm = 0;
+        float nearestMate = SIGHT * SIGHT;
+        float nearestStranger = SIGHT * SIGHT;
+        boolean carnivore = o.body.isCarnivore();
         int bucketX = (int) o.x / BUCKET;
         int bucketY = (int) o.y / BUCKET;
         for (int i = 0; i < 25; i++) {
@@ -246,158 +234,128 @@ final class Simulation {
                 float dx = world.deltaX(o.x, nearX[place]);
                 float dy = world.deltaY(o.y, nearY[place]);
                 float square = dx * dx + dy * dy;
-                if (square >= SIGHT * SIGHT) {
+                if (square >= nearestMate && square >= nearestStranger) {
                     continue;
                 }
                 Organism other = near[place];
-                if (other == o || other.dead) {
+                if (other == o) {
                     continue;
                 }
-                float distance = (float) Math.sqrt(square);
-                float want;
-                if (o.genome.isWithin(other.genome, KIN_DISTANCE)) {
-                    want = toKin;
-                    if (distance < nearestMate) {
-                        nearestMate = distance;
+                if (other.body.isCarnivore() == carnivore) {
+                    if (square < nearestMate) {
+                        nearestMate = square;
                         o.mate = other;
                     }
-                } else {
-                    float meat = other.body.getDiet(Food.MEAT.ordinal());
-                    want = toPrey * (1 - meat) + toThreat * meat;
-                    alarm = Math.max(alarm, Math.abs(want) * (1 - distance / SIGHT));
-                    if (distance < nearestStranger) {
-                        nearestStranger = distance;
-                        o.stranger = other;
-                    }
-                }
-                want *= (1 - distance / SIGHT) / Math.max(distance, 0.5f);
-                for (int way = 0; way < WAYS; way++) {
-                    float ahead = dx * wayX[way] + dy * wayY[way];
-                    if (ahead > 0) {
-                        ways[way] += want * ahead;
-                    }
+                } else if (square < nearestStranger) {
+                    nearestStranger = square;
+                    o.stranger = other;
                 }
             }
         }
-        o.alarmed = alarm > 0.12f;
     }
 
-    // ---- Deeds ------------------------------------------------------------------------------
+    // ---- Actions ----------------------------------------------------------------------------
 
-    /** Takes one bite of the best there is within a cell; what it cannot digest is manure. */
-    private void eat(Organism o) {
-        o.eating = false;
-        if (o.reserve > Organism.RESERVE_MAX - MEAT_BITE) {
+    private void obey(Organism o, Stimulus cause, Action action) {
+        if (action == Action.ATTACK && !isInReach(o, o.stranger)) {
             return;
         }
-        int tear = Math.round(MEAT_BITE * o.body.getDigestion(Food.MEAT.ordinal()));
-        float best = MIN_GAIN;
-        int bestCell = -1;
-        int bestFood = 0;
+        burn(o, action.cost);
+        if (o.reserve <= 0) {
+            return;
+        }
+        switch (action) {
+            case EAT -> eat(o);
+            case ATTACK -> attack(o, o.stranger);
+            case SPLIT -> {
+                if (o.reserve >= Organism.SPLIT_RESERVE) {
+                    split(o);
+                }
+            }
+            case TURN_TO -> face(o, cause, 0);
+            case TURN_AWAY -> face(o, cause, TURN_AROUND / 2);
+            case TURN_LEFT -> o.goal -= QUARTER;
+            case TURN_RIGHT -> o.goal += QUARTER;
+            case ADVANCE -> o.speed = Math.min(SPEED_MAX, o.speed + PUSH);
+        }
+    }
+
+    /** Heads for what woke the chain up, where it is now, or for the opposite side. */
+    private void face(Organism o, Stimulus cause, float turn) {
+        float x;
+        float y;
+        if (cause.ordinal() < Food.COUNT) {
+            x = o.foodX[cause.ordinal()];
+            y = o.foodY[cause.ordinal()];
+        } else {
+            Organism other = cause == Stimulus.MATE ? o.mate : o.stranger;
+            x = other.x;
+            y = other.y;
+        }
+        float dx = world.deltaX(o.x, x);
+        float dy = world.deltaY(o.y, y);
+        // Already there: any way is as good as the one it goes.
+        if (dx * dx + dy * dy > 1) {
+            float angle = (float) Math.atan2(dy, dx) + turn;
+            o.goal = o.heading + (float) Math.IEEEremainder(angle - o.heading, TURN_AROUND);
+        }
+    }
+
+    /** Takes from each of the nine cells around as much of each food as its diet is made for. */
+    private void eat(Organism o) {
         for (int i = 0; i < 9; i++) {
             int cell = world.cell((int) o.x + i % 3 - 1, (int) o.y + i / 3 - 1);
-            int plant = world.getSpecies(cell);
-            float gain = Math.min(GRAZE_BITE, world.getPlant(cell) - World.ROOTS) * o.body.getDigestion(plant);
-            if (gain > best) {
-                best = gain;
-                bestCell = cell;
-                bestFood = plant;
-            }
-            gain = Math.min(tear, world.getMeat(cell)) * MEAT_KEPT;
-            if (gain > best) {
-                best = gain;
-                bestCell = cell;
-                bestFood = Food.MEAT.ordinal();
-            }
+            int room = Organism.RESERVE_MAX - o.reserve;
+            int bite = Math.round(GRAZE_BITE * o.body.getDigestion(world.getSpecies(cell)));
+            int taken = world.graze(cell, Math.min(room, bite));
+            bite = Math.round(MEAT_BITE * o.body.getDigestion(Food.MEAT.ordinal()));
+            taken += world.takeMeat(cell, Math.min(room - taken, bite));
+            int kept = dice.round(KEPT * taken);
+            o.reserve += kept;
+            world.addSoil(cell, taken - kept);
         }
-        if (bestCell < 0) {
-            return;
-        }
-        boolean meat = bestFood == Food.MEAT.ordinal();
-        int bite = meat ? world.takeMeat(bestCell, tear)
-                : world.graze(bestCell, GRAZE_BITE);
-        int kept = dice.round(bite * (meat ? MEAT_KEPT : o.body.getDigestion(bestFood)));
-        o.reserve += kept;
-        world.addSoil(bestCell, bite - kept);
-        o.eating = true;
     }
 
-    /** A wound turns reserve into meat on the ground, for whoever gets there first. */
-    private void attack(Organism o) {
-        Organism victim = o.stranger;
-        if (victim.dead || dice.unit() > o.body.get(Genome.AGGRESSION) * o.body.getDiet(Food.MEAT.ordinal())
-                * (0.1f + 0.9f * o.getHunger())) {
-            return;
+    private boolean isInReach(Organism o, Organism victim) {
+        if (victim == null || victim.dead || !o.body.isCarnivore()) {
+            return false;
         }
         float dx = world.deltaX(o.x, victim.x);
         float dy = world.deltaY(o.y, victim.y);
-        if (dx * dx + dy * dy > REACH * REACH) {
-            return;
-        }
-        o.rest = ATTACK_REST;
-        burn(o, ATTACK_COST);
-        int wound = Math.min(victim.reserve,
-                Math.round(DAMAGE * o.body.getDiet(Food.MEAT.ordinal()) * (0.5f + dice.unit())));
+        return dx * dx + dy * dy <= REACH * REACH;
+    }
+
+    /** A wound tears off reserve: half feeds the attacker and the rest falls as meat, for anybody. */
+    private void attack(Organism o, Organism victim) {
+        int wound = Math.min(victim.reserve, Math.round(DAMAGE * o.body.getMeat() * (0.5f + dice.unit())));
+        int swallowed = Math.min(wound / 2, Organism.RESERVE_MAX - o.reserve);
         victim.reserve -= wound;
-        world.dropMeat(victim.x, victim.y, wound);
+        o.reserve += swallowed;
+        world.dropMeat(victim.x, victim.y, wound - swallowed);
         if (victim.reserve == 0) {
             killed++;
             die(victim);
         }
     }
 
-    /** With kin at hand the child is of both; alone, it is a copy, mutations aside. */
+    /** With a mate that can afford it the child is of both, who pay half each; alone, it is a copy, mutations aside. */
     private void split(Organism father) {
-        Organism mother = father.mate == null || father.mate.dead ? father : father.mate;
+        int gift = (father.reserve - Organism.BODY) / 2;
+        int share = (Organism.BODY + gift) / 2;
+        Organism mate = father.mate;
+        Organism mother = mate == null || mate.dead || mate.reserve <= share ? father : mate;
         Genome genome = Genome.child(father.genome, mother.genome, dice);
-        Organism child = new Organism(++lastId, father, mother, genome, neutral ? father.body : genome,
-                classify(genome, father.species), tick);
-        int gift = Math.round((father.reserve - Organism.BODY) * (0.2f + 0.4f * father.body.get(Genome.GIFT)));
-        father.reserve -= Organism.BODY + gift;
+        Organism child = new Organism(++lastId, father, mother, genome, neutral ? father.body : genome, tick);
+        mother.reserve -= share;
+        father.reserve -= Organism.BODY + gift - share;
         child.reserve = gift;
         child.x = world.wrapX(father.x - 2 * father.cos);
         child.y = world.wrapY(father.y - 2 * father.sin);
         child.goal = father.heading + TURN_AROUND / 2 + 0.5f * dice.signed();
         child.setHeading(child.goal);
-        father.rest = SPLIT_REST;
-        child.rest = SPLIT_REST;
         father.children++;
         births++;
         newborn.add(child);
-        enter(child.species);
-    }
-
-    // ---- The tree of life -------------------------------------------------------------------
-
-    /** Its father's species, or the closest living one, or a new one that starts with it. */
-    private Species classify(Genome genome, Species home) {
-        if (genome.isWithin(home.founder, SPECIES_DISTANCE)) {
-            return home;
-        }
-        Species closest = null;
-        float distance = SPECIES_DISTANCE;
-        for (Species candidate : livingSpecies) {
-            float d = genome.distance(candidate.founder);
-            if (d < distance) {
-                distance = d;
-                closest = candidate;
-            }
-        }
-        return closest != null ? closest : found(home, genome);
-    }
-
-    private Species found(Species parent, Genome founder) {
-        Species born = new Species(species.size(), parent, founder, tick, species);
-        species.add(born);
-        return born;
-    }
-
-    private void enter(Species kind) {
-        if (kind.living++ == 0) {
-            kind.extinct = -1;
-            livingSpecies.add(kind);
-        }
-        kind.peak = Math.max(kind.peak, kind.living);
     }
 
     // ---- Interference -----------------------------------------------------------------------
@@ -435,15 +393,6 @@ final class Simulation {
 
     List<Organism> getOrganisms() {
         return organisms;
-    }
-
-    /** Every species there has ever been, by number. */
-    List<Species> getSpecies() {
-        return species;
-    }
-
-    List<Species> getLivingSpecies() {
-        return livingSpecies;
     }
 
     /** The bacterium nearest to a place, or null if none is within the radius. */

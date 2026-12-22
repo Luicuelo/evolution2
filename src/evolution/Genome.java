@@ -1,174 +1,239 @@
 package evolution;
 
+import java.util.Arrays;
+import java.util.Locale;
+
 /**
- * Twenty-four genes from 0 to 1. Four say what the body digests, fourteen are instincts - how much
- * each thing around attracts or repels, hungry and sated - and the rest are the pace of its life.
+ * Chains of genes, of any length: one of orders for each stimulus, and one of foods. The orders of
+ * the chains whose stimulus is felt are obeyed one after another. What a body digests of each food
+ * comes from the share of its letter in the chain of foods.
  */
 final class Genome {
-    /** What an instinct is about: the four foods and the three ways to see another bacterium. */
-    enum Sense {
-        YELLOW, GREEN, BLUE, MEAT,
-        /** One it could mate with. */
-        KIN,
-        /** A stranger, as far as it lives on plants. */
-        PREY,
-        /** A stranger, as far as it lives on meat. */
-        THREAT;
+    /** The longest a chain can get. */
+    static final int LONGEST = 30;
+    /** The part of meat in the diet from which a bacterium is a carnivore. */
+    static final float CARNIVORE = 0.5f;
+    private static final String LETTERS = "YGBM";
 
-        static final int COUNT = values().length;
-    }
-
-    static final int DIET = 0;
-    static final int HUNGRY = DIET + Food.COUNT;
-    static final int SATED = HUNGRY + Sense.COUNT;
-    static final int GRAZE = SATED + Sense.COUNT;
-    static final int ROAM = GRAZE + 1;
-    static final int RUSH = ROAM + 1;
-    static final int AGGRESSION = RUSH + 1;
-    static final int SPLIT = AGGRESSION + 1;
-    static final int GIFT = SPLIT + 1;
-    static final int COUNT = GIFT + 1;
-
-    private static final float MUTATION_CHANCE = 0.12f;
-    private static final float MUTATION_SIZE = 0.1f;
-    /** Once in a while a gene is drawn anew: the leaps small steps cannot make. */
-    private static final float LEAP_CHANCE = 0.002f;
-    /** Chance per birth that two diet genes change places: a new way of life in one go. */
-    private static final float SWAP_CHANCE = 0.004f;
-    /** Above 1, the specialist gets more of its food than the generalist of all of them. */
+    /** Chances per gene and birth: of being lost, of being doubled and of being drawn anew. */
+    private static final float LOSS = 0.012f;
+    private static final float DOUBLING = 0.012f;
+    private static final float CHANGE = 0.012f;
+    /** Chances per chain and birth: of a whole stretch being copied or lost, and of a gene out of nothing. */
+    private static final float STRETCH = 0.012f;
+    private static final float BIRTH = 0.06f;
+    /** Chance per birth that a letter is written over several of the diet in a row: a sudden new life. */
+    private static final float STUTTER = 0.02f;
+    /** Above 1, the specialist gets more of its plant than the generalist of all of them. */
     private static final double SPECIALISM = 1.4;
-    /** Meat is easy to digest, so a little talent for it is already worth something. */
-    private static final double MEAT_SPECIALISM = 1;
 
-    private final float[] genes;
-    /** The share of the body given to each food: more of one is less of the others. */
+    private final byte[][] chains;
+    private final byte[] foods;
     private final float[] diet = new float[Food.COUNT];
     private final float[] digestion = new float[Food.COUNT];
+    private final int[] counts = new int[Action.COUNT];
+    private final int size;
 
-    Genome(float[] genes) {
-        this.genes = genes;
-        float sum = 1e-6f;
-        for (int i = 0; i < diet.length; i++) {
-            sum += genes[DIET + i];
+    private Genome(byte[][] chains, byte[] foods) {
+        this.chains = chains;
+        this.foods = foods;
+        for (byte food : foods) {
+            diet[food] += 1f / foods.length;
         }
-        for (int i = 0; i < diet.length; i++) {
-            diet[i] = genes[DIET + i] / sum;
-            digestion[i] = (float) Math.pow(diet[i], i == Food.MEAT.ordinal() ? MEAT_SPECIALISM : SPECIALISM);
+        // A carnivore lives on meat alone: the letters of plants it carries are of no use to it.
+        for (int i = 0; i < Food.PLANTS; i++) {
+            digestion[i] = isCarnivore() ? 0 : (float) Math.pow(diet[i], SPECIALISM);
         }
+        digestion[Food.PLANTS] = isCarnivore() ? (float) Math.sqrt(getMeat()) : getMeat();
+        int genes = 0;
+        for (byte[] chain : chains) {
+            genes += chain.length;
+            for (byte gene : chain) {
+                counts[gene]++;
+            }
+        }
+        size = genes;
     }
 
-    /** The ancestor of everything: eats any plant, badly, and hardly knows what it wants. */
+    /** The ancestor of everything: eats a bit of any plant, goes on, and splits when it can. */
     static Genome ancestor() {
-        float[] genes = new float[COUNT];
-        java.util.Arrays.fill(genes, 0.5f);
-        genes[DIET + Food.MEAT.ordinal()] = 0.1f;
-        for (int plant = 0; plant < Food.PLANTS; plant++) {
-            genes[HUNGRY + plant] = 0.65f;
-        }
-        genes[GRAZE] = 0.15f;
-        genes[HUNGRY + Sense.PREY.ordinal()] = 0.55f;
-        return new Genome(genes);
+        return read("YYYGGGBBBMM yellow:EA,EA,AD green:EA,EA,AD blue:EA,EA,AD mate:SP alone:SP nothing:AD,TL");
     }
 
-    /** Each gene comes from either parent, and then may change. */
+    /** Reads a genome from its diet and its chains, like that of the ancestor. */
+    static Genome read(String text) {
+        String[] words = text.split(" ");
+        byte[] foods = new byte[words[0].length()];
+        for (int i = 0; i < foods.length; i++) {
+            foods[i] = (byte) LETTERS.indexOf(words[0].charAt(i));
+        }
+        byte[][] chains = new byte[Stimulus.COUNT][0];
+        for (int i = 1; i < words.length; i++) {
+            String[] parts = words[i].split(":");
+            Stimulus stimulus = Stimulus.valueOf(parts[0].toUpperCase(Locale.ROOT));
+            String[] codes = parts[1].split(",");
+            byte[] chain = new byte[codes.length];
+            for (int j = 0; j < codes.length; j++) {
+                String code = codes[j];
+                chain[j] = (byte) Arrays.stream(Action.ALL).filter(a -> a.code.equals(code) && stimulus.allows(a))
+                        .findFirst().orElseThrow().ordinal();
+            }
+            chains[stimulus.ordinal()] = chain;
+        }
+        return new Genome(chains, foods);
+    }
+
+    // ---- Inheritance ------------------------------------------------------------------------
+
+    /** The start of each chain comes from one parent and the end from the other; then it may change. */
     static Genome child(Genome father, Genome mother, Dice dice) {
-        float[] genes = new float[COUNT];
-        for (int i = 0; i < COUNT; i++) {
-            float gene = father == mother || dice.below(2) == 0 ? father.genes[i] : mother.genes[i];
+        byte[][] chains = new byte[Stimulus.COUNT][];
+        for (Stimulus stimulus : Stimulus.ALL) {
+            int i = stimulus.ordinal();
+            chains[i] = mutate(cross(father.chains[i], mother.chains[i], dice), stimulus, dice);
+        }
+        byte[] foods = mutate(cross(father.foods, mother.foods, dice), null, dice);
+        if (dice.unit() < STUTTER) {
+            int from = dice.below(foods.length);
+            int run = 3 + dice.below(6);
+            byte food = (byte) dice.below(Food.COUNT);
+            for (int i = from; i < Math.min(foods.length, from + run); i++) {
+                foods[i] = food;
+            }
+        }
+        return new Genome(chains, foods);
+    }
+
+    private static byte[] cross(byte[] a, byte[] b, Dice dice) {
+        if (a == b) {
+            return a;
+        }
+        if (dice.below(2) == 0) {
+            byte[] swap = a;
+            a = b;
+            b = swap;
+        }
+        // The cut is at the same height of both, so the length stays between those of the parents.
+        float cut = dice.unit();
+        int head = Math.round(cut * a.length);
+        int tail = Math.round(cut * b.length);
+        byte[] child = Arrays.copyOf(a, head + b.length - tail);
+        System.arraycopy(b, tail, child, head, b.length - tail);
+        return child;
+    }
+
+    /** Always a new chain. That of the foods has no stimulus, and is never left empty. */
+    private static byte[] mutate(byte[] chain, Stimulus stimulus, Dice dice) {
+        byte[] result = new byte[2 * chain.length + LONGEST];
+        int size = 0;
+        for (byte gene : chain) {
             float die = dice.unit();
-            if (die < LEAP_CHANCE) {
-                gene = dice.unit();
-            } else if (die < LEAP_CHANCE + MUTATION_CHANCE) {
-                gene += MUTATION_SIZE * dice.bell();
-                // Bounces off the ends instead of piling up on them.
-                gene = gene < 0 ? -gene : gene > 1 ? 2 - gene : gene;
+            if (die < LOSS) {
+                continue;
             }
-            genes[i] = gene;
+            if (die < LOSS + DOUBLING) {
+                result[size++] = gene;
+            } else if (die < LOSS + DOUBLING + CHANGE) {
+                gene = stimulus == null ? (byte) dice.below(Food.COUNT) : stimulus.draw(dice);
+            }
+            result[size++] = gene;
         }
-        if (dice.unit() < SWAP_CHANCE) {
-            int a = DIET + dice.below(Food.COUNT);
-            int b = DIET + dice.below(Food.COUNT);
-            float gene = genes[a];
-            genes[a] = genes[b];
-            genes[b] = gene;
+        float die = dice.unit();
+        if (size > 1 && die < STRETCH) {
+            int from = dice.below(size - 1);
+            int run = Math.min(size - from, 2 + dice.below(4));
+            boolean copied = die < STRETCH / 2;
+            int to = copied ? from + run : from;
+            int next = copied ? from : from + run;
+            System.arraycopy(result.clone(), next, result, to, size - next);
+            size += copied ? run : -run;
         }
-        return new Genome(genes);
-    }
-
-    /** Whether two genomes are closer than a limit; the same as the distance, but cheaper. */
-    boolean isWithin(Genome other, float limit) {
-        if (this == other) {
-            return true;
-        }
-        float apart = 0;
-        for (int i = 0; i < diet.length; i++) {
-            apart += Math.abs(diet[i] - other.diet[i]);
-        }
-        float left = 2 * limit - apart;
-        if (left <= 0) {
-            return false;
-        }
-        float squares = 0;
-        for (int i = HUNGRY; i < COUNT; i++) {
-            float d = genes[i] - other.genes[i];
-            squares += d * d;
-        }
-        return squares < left * left * (COUNT - HUNGRY);
-    }
-
-    /** The mean of several genomes; its diet is the mean of their diets. */
-    static Genome average(java.util.List<Genome> genomes) {
-        float[] genes = new float[COUNT];
-        for (Genome genome : genomes) {
-            for (int i = 0; i < COUNT; i++) {
-                genes[i] += (i < HUNGRY ? genome.diet[i - DIET] : genome.genes[i]) / genomes.size();
+        if (size == 0) {
+            if (stimulus == null) {
+                return chain.clone();
+            }
+            if (dice.unit() < BIRTH) {
+                result[size++] = stimulus.draw(dice);
             }
         }
-        return new Genome(genes);
+        return Arrays.copyOf(result, Math.min(size, LONGEST));
     }
 
-    /** How far apart two genomes are. Diet weighs most: it is what makes different lives. */
-    float distance(Genome other) {
-        float apart = 0;
-        for (int i = 0; i < diet.length; i++) {
-            apart += Math.abs(diet[i] - other.diet[i]);
-        }
-        float squares = 0;
-        for (int i = HUNGRY; i < COUNT; i++) {
-            float d = genes[i] - other.genes[i];
-            squares += d * d;
-        }
-        return apart / 2 + (float) Math.sqrt(squares / (COUNT - HUNGRY)) / 2;
+    // ---- Reading ----------------------------------------------------------------------------
+
+    int getLength(Stimulus stimulus) {
+        return chains[stimulus.ordinal()].length;
     }
 
-    float get(int gene) {
-        return genes[gene];
+    Action get(Stimulus stimulus, int index) {
+        return Action.ALL[chains[stimulus.ordinal()][index]];
     }
 
-    /** From -1, flees it, to 1, seeks it. The closer to starving, the more the hungry gene rules. */
-    float getInstinct(int sense, float hunger) {
-        float hungry = genes[HUNGRY + sense];
-        float sated = genes[SATED + sense];
-        return 2 * (sated + (hungry - sated) * hunger) - 1;
+    /** Genes of an action in all the chains. */
+    int count(Action action) {
+        return counts[action.ordinal()];
     }
 
+    /** Genes in all the chains of orders. */
+    int getSize() {
+        return size;
+    }
+
+    int getFoods() {
+        return foods.length;
+    }
+
+    Food getFood(int index) {
+        return Food.ALL[foods[index]];
+    }
+
+    /** The share of the body given to a food; they add up to one. */
     float getDiet(int food) {
         return diet[food];
     }
 
-    /** The part of a bite that stays in the body; the rest goes through it. */
+    float getMeat() {
+        return diet[Food.MEAT.ordinal()];
+    }
+
+    /** What it takes of a mouthful of a food, from 0 to 1. */
     float getDigestion(int food) {
         return digestion[food];
     }
 
-    /** The food it is best at. */
-    Food getFavourite() {
+    boolean isCarnivore() {
+        return getMeat() >= CARNIVORE - 1e-4f;
+    }
+
+    /** A carnivore that attacks, rather than waiting for others to die. */
+    boolean isHunter() {
+        return isCarnivore() && count(Action.ATTACK) > 0;
+    }
+
+    /** The plant it is best at. */
+    Food getPasture() {
         int best = 0;
-        for (int i = 1; i < diet.length; i++) {
+        for (int i = 1; i < Food.PLANTS; i++) {
             if (diet[i] > diet[best]) {
                 best = i;
             }
         }
         return Food.ALL[best];
+    }
+
+    /** The whole genome as text, the way read() takes it. */
+    @Override
+    public String toString() {
+        StringBuilder text = new StringBuilder();
+        for (byte food : foods) {
+            text.append(LETTERS.charAt(food));
+        }
+        for (Stimulus stimulus : Stimulus.ALL) {
+            byte[] chain = chains[stimulus.ordinal()];
+            for (int i = 0; i < chain.length; i++) {
+                text.append(i == 0 ? " " + stimulus.label + ":" : ",").append(Action.ALL[chain[i]].code);
+            }
+        }
+        return text.toString();
     }
 }

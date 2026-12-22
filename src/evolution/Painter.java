@@ -10,7 +10,7 @@ import java.util.stream.IntStream;
 final class Painter {
     /** What the colour of a bacterium tells. */
     enum Mode {
-        DIET("Diet"), SPECIES("Species"), ENERGY("Energy");
+        DIET("Diet"), ENERGY("Energy");
 
         final String label;
 
@@ -43,8 +43,6 @@ final class Painter {
     /** Pixels per cell. */
     float zoom = 2;
     Mode mode = Mode.DIET;
-    /** When set, everybody else is dimmed. */
-    Species highlight;
     Organism selected;
 
     void resize(int width, int height) {
@@ -136,14 +134,13 @@ final class Painter {
         float x = screenX(world, o.x);
         float y = screenY(world, o.y);
         float margin = 14 * zoom;
-        float strength = highlight == null || o.species == highlight ? 1 : 0.18f;
         // Near an edge of the torus it may show on both sides.
         for (int i = -1; i <= 1; i++) {
             for (int j = -1; j <= 1; j++) {
                 float px = x + i * world.width * zoom;
                 float py = y + j * world.height * zoom;
                 if (px > -margin && py > low - margin && px < width + margin && py < high + margin) {
-                    draw(o, px, py, zoom, color(o), strength, simulation.getTick(), low, high);
+                    draw(o, px, py, zoom, color(o), 1, simulation.getTick(), low, high);
                 }
             }
         }
@@ -152,22 +149,25 @@ final class Painter {
     int color(Organism o) {
         return switch (mode) {
             case DIET -> dietColor(o.genome);
-            case SPECIES -> o.species.rgb;
             case ENERGY -> {
-                float full = 1 - o.getHunger();
+                float full = o.getFullness();
                 yield full < 0.5f ? mix(0x5A2A83, 0xF0524F, (int) (512 * full))
                         : mix(0xF0524F, 0xFFF1A8, (int) (512 * full - 256));
             }
         };
     }
 
-    /** The colours of its foods, with the favourite counting more than its share. */
+    /** Red for a carnivore; for a herbivore, that of its plants, with the favourite counting more than its share. */
     static int dietColor(Genome genome) {
+        if (genome.isCarnivore()) {
+            return Food.MEAT.rgb;
+        }
         float red = 0;
         float green = 0;
         float blue = 0;
         float sum = 0;
-        for (Food food : Food.ALL) {
+        for (int plant = 0; plant < Food.PLANTS; plant++) {
+            Food food = Food.ALL[plant];
             float weight = genome.getDiet(food.ordinal());
             weight *= weight;
             sum += weight;
@@ -180,14 +180,14 @@ final class Painter {
 
     /**
      * A capsule with a bright wall and an inside that empties with the reserve. Meat eaters have a
-     * heavier head and a thin tail, and the fast ones a longer flagellum: the shape tells the life.
+     * heavier head and a thin tail, and those with more ADVANCE genes a longer flagellum: the shape tells the life.
      */
     private void draw(Organism o, float x, float y, float scale, int color, float strength, long tick, int low,
             int high) {
-        float meat = o.body.getDiet(Food.MEAT.ordinal());
+        float meat = o.body.isCarnivore() ? 1 : 0;
         float radius = RADIUS * scale;
         float half = o.getLength() * scale / 2 - radius;
-        float full = Math.min(1, o.reserve / (float) o.getSplitReserve());
+        float full = o.getFullness();
         drawFlagellum(o, x - o.cos * half, y - o.sin * half, scale, color, strength * 0.75f, tick, low, high);
 
         int inside = mix(0x0A0C12, color, (int) (60 + 150 * full));
@@ -235,7 +235,7 @@ final class Painter {
 
     private void drawFlagellum(Organism o, float x, float y, float scale, int color, float strength, long tick,
             int low, int high) {
-        float length = (1.5f + 7 * o.body.get(Genome.ROAM)) * scale;
+        float length = (1.5f + Math.min(7, 0.7f * o.body.count(Action.ADVANCE))) * scale;
         float thickness = Math.max(0.7f, 0.17f * scale);
         float step = Math.max(0.7f, thickness * 0.8f);
         // The beat follows the clock and the pace, so it stops with the world.
@@ -282,7 +282,7 @@ final class Painter {
     /** Just one bacterium on a plain background, heading right. */
     void portrait(Organism o, int background, long tick) {
         Arrays.fill(pixels, 0xFF000000 | background);
-        Organism copy = new Organism(o.id, null, null, o.genome, o.body, o.species, o.born);
+        Organism copy = new Organism(o.id, null, null, o.genome, o.body, o.born);
         copy.reserve = o.reserve;
         copy.speed = o.dead ? 0 : o.speed;
         copy.setHeading(0);
