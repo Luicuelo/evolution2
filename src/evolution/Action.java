@@ -9,7 +9,9 @@ enum Action {
     TURN_AWAY("TA", "turn away", 2, 0xF0957B),
     TURN_LEFT("TL", "turn left", 2, 0x8093C4),
     TURN_RIGHT("TR", "turn right", 2, 0xA9B6DA),
-    ADVANCE("AD", "advance", 14, 0x58B4E8);
+    ADVANCE("AD", "advance", 14, 0x58B4E8),
+    /** Not an order: it works by being there, and it is paid for by living and by moving. */
+    DEFENCE("DF", "defence", 0, 0xE8E4D8);
 
     static final Action[] ALL = values();
     static final int COUNT = ALL.length;

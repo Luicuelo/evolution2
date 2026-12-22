@@ -46,6 +46,11 @@ final class Simulation {
     private static final float REACH = 6;
     private static final int DAMAGE = 2000;
 
+    /** Each gene of defence halves the wounds, hurts who bites, and makes living and moving dearer. */
+    private static final int SPIKE_DAMAGE = 40;
+    private static final float SPIKE_LIVING = 3;
+    private static final int SPIKE_MOVING = 5;
+
     private static final int BUCKET = 8;
 
     final World world;
@@ -65,6 +70,7 @@ final class Simulation {
     private long births;
     private long starved;
     private long killed;
+    private long impaled;
 
     Simulation(long seed) {
         this(seed, false);
@@ -148,6 +154,10 @@ final class Simulation {
                 obey(o, Organism.getStimulus(order), o.body.get(Organism.getStimulus(order), Organism.getPlace(order)));
             }
         }
+        if (o.dead) {
+            // On the spikes of its prey.
+            return;
+        }
         float off = o.goal - o.heading;
         if (off != 0) {
             o.setHeading(Math.abs(off) <= SWING ? o.goal : o.heading + Math.copySign(SWING, off));
@@ -156,7 +166,7 @@ final class Simulation {
         o.y = world.wrapY(o.y + o.sin * o.speed);
         o.speed *= GLIDE;
         float age = (tick - o.born) / OLD_AGE;
-        burn(o, dice.round(BASAL * (1 + age * age)));
+        burn(o, dice.round((BASAL + SPIKE_LIVING * o.body.getDefence()) * (1 + age * age)));
         if (o.reserve <= 0) {
             starved++;
             die(o);
@@ -262,7 +272,7 @@ final class Simulation {
         if (action == Action.ATTACK && !isInReach(o, o.stranger)) {
             return;
         }
-        burn(o, action.cost);
+        burn(o, action.cost + (action == Action.ADVANCE ? SPIKE_MOVING * o.body.getDefence() : 0));
         if (o.reserve <= 0) {
             return;
         }
@@ -279,6 +289,7 @@ final class Simulation {
             case TURN_LEFT -> o.goal -= QUARTER;
             case TURN_RIGHT -> o.goal += QUARTER;
             case ADVANCE -> o.speed = Math.min(SPEED_MAX, o.speed + PUSH);
+            case DEFENCE -> throw new IllegalStateException("defence is not an order");
         }
     }
 
@@ -327,9 +338,14 @@ final class Simulation {
         return dx * dx + dy * dy <= REACH * REACH;
     }
 
-    /** A wound tears off reserve: two thirds feed the attacker and the rest falls as meat, for anybody. */
+    /**
+     * A wound tears off reserve: two thirds feed the attacker and the rest falls as meat, for anybody.
+     * The spikes of the victim make it smaller, and tear reserve off the attacker too.
+     */
     private void attack(Organism o, Organism victim) {
-        int wound = Math.min(victim.reserve, Math.round(DAMAGE * o.body.getMeat() * (0.5f + dice.unit())));
+        int defence = victim.body.getDefence();
+        float damage = DAMAGE * o.body.getMeat() * (0.5f + dice.unit()) / (1 << defence);
+        int wound = Math.min(victim.reserve, Math.round(damage));
         int swallowed = Math.min(2 * wound / 3, Organism.RESERVE_MAX - o.reserve);
         victim.reserve -= wound;
         o.reserve += swallowed;
@@ -337,6 +353,13 @@ final class Simulation {
         if (victim.reserve == 0) {
             killed++;
             die(victim);
+        }
+        int sting = Math.min(o.reserve, SPIKE_DAMAGE * defence);
+        o.reserve -= sting;
+        world.dropMeat(o.x, o.y, sting);
+        if (o.reserve == 0) {
+            impaled++;
+            die(o);
         }
     }
 
@@ -391,6 +414,11 @@ final class Simulation {
 
     long getKilled() {
         return killed;
+    }
+
+    /** Carnivores that died on the spikes of their prey. */
+    long getImpaled() {
+        return impaled;
     }
 
     List<Organism> getOrganisms() {

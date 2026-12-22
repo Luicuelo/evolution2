@@ -19,16 +19,17 @@ final class Inspector extends Pane {
     private static final int PER_LINE = 15;
     private static final double TILE = (WIDTH - LABELS) / (double) PER_LINE;
     private static final int LINE = 18;
-    private static final int LEGEND = HEIGHT - 32;
+    private static final int LEGEND = HEIGHT - 50;
 
     private final Canvas canvas = new Canvas(WIDTH, HEIGHT);
     private final Painter painter = new Painter();
     private final PixelBuffer<IntBuffer> buffer;
     private final WritableImage face;
+    private final int[] shown = new int[FACE_WIDTH * FACE_HEIGHT];
 
     Inspector() {
         painter.resize(FACE_WIDTH, FACE_HEIGHT);
-        buffer = new PixelBuffer<>(FACE_WIDTH, FACE_HEIGHT, IntBuffer.wrap(painter.getPixels()),
+        buffer = new PixelBuffer<>(FACE_WIDTH, FACE_HEIGHT, IntBuffer.wrap(shown),
                 PixelFormat.getIntArgbPreInstance());
         face = new WritableImage(buffer);
         getChildren().add(canvas);
@@ -56,7 +57,10 @@ final class Inspector extends Pane {
 
     private void showOne(GraphicsContext pen, Organism o, long tick) {
         painter.portrait(o, Theme.PANEL_RGB, tick);
-        buffer.updateBuffer(pixels -> null);
+        buffer.updateBuffer(pixels -> {
+            System.arraycopy(painter.getPixels(), 0, shown, 0, shown.length);
+            return null;
+        });
         pen.drawImage(face, 0, 0);
         double x = FACE_WIDTH + 12;
         Theme.write(pen, describe(o.genome), x, 14, Theme.HEAD, Theme.color(Painter.dietColor(o.genome)));
@@ -85,7 +89,7 @@ final class Inspector extends Pane {
         for (Stimulus stimulus : Stimulus.ALL) {
             // The chains of what it feels now are lit; the gene it is obeying, brighter still.
             boolean silent = !stimulus.isFeltBy(o.genome.isCarnivore());
-            boolean felt = !o.dead && o.feels(stimulus);
+            boolean felt = !o.dead && (o.feels(stimulus) || stimulus == Stimulus.BODY && o.genome.getDefence() > 0);
             int length = o.genome.getLength(stimulus);
             Theme.write(pen, stimulus.label, 0, y + 12, felt ? Theme.HEAD : Theme.SMALL,
                     felt ? Theme.TEXT : Theme.SOFT);
@@ -184,7 +188,7 @@ final class Inspector extends Pane {
         for (Stimulus stimulus : Stimulus.ALL) {
             Theme.write(pen, stimulus.label, 0, y + 15, Theme.SMALL, Theme.SOFT);
             for (int kind = 0; kind < 2; kind++) {
-                pen.setGlobalAlpha(stimulus.isFeltBy(kind == 1) ? 1 : 0.35);
+                pen.setGlobalAlpha(stimulus == Stimulus.BODY || stimulus.isFeltBy(kind == 1) ? 1 : 0.35);
                 stack(pen, genes[kind][stimulus.ordinal()], heads[kind], unit, y + 11 * kind, kind, 0);
                 pen.setGlobalAlpha(1);
             }

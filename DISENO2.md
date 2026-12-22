@@ -34,7 +34,7 @@ mueve de un sitio a otro y ninguna la crea ni la destruye, así que el total es 
 
 ## Genoma: cadenas de genes
 
-Diez cadenas de longitud libre (0 a 30): una de órdenes por estímulo y una de letras de dieta.
+Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del cuerpo y una de letras de dieta.
 
 | Cadena | Se activa cuando... |
 |---|---|
@@ -44,6 +44,7 @@ Diez cadenas de longitud libre (0 a 30): una de órdenes por estímulo y una de 
 | `prey` | es carnívora y ve un herbívoro |
 | `hunter` | es herbívora y ve un carnívoro |
 | `nothing` | no hay ninguna otra orden que cumplir |
+| `body` | nunca: no son órdenes, sus genes de defensa actúan por estar |
 
 - Órdenes: comer, atacar, dividirse, girar hacia, girar en contra, izquierda, derecha y avanzar. Cada
   una cuesta materia cada vez que se cumple, así que una cadena larga sale cara.
@@ -69,13 +70,23 @@ Diez cadenas de longitud libre (0 a 30): una de órdenes por estímulo y una de 
   rebuscar donde casi no queda nada sale a pérdidas.
 - Un ataque arranca reserva: dos tercios los traga quien ataca y el resto cae al suelo como carne, para
   quien llegue antes. Solo atacan las carnívoras, y solo a herbívoras.
+- Cada gen de defensa reduce a la mitad las heridas y le quita 40 a quien muerde, que puede morir de ello. A
+  cambio vivir cuesta 3 más por tick (sobre 10) y cada avance 5 más (sobre 14).
 - Envejecer encarece vivir.
+
+## Lo que se ve en el cuerpo
+
+- Flagelo: solo con 6 o más genes de avance en cadenas que pueda sentir, y más largo cuantos más tenga. La
+  antepasada tiene 4 y nace sin él. Es solo dibujo: la velocidad la dan las órdenes de avanzar.
+- Pinchos en el borde: genes de defensa, más largos cuantos más tenga.
+- Cabeza ancha y rojo: carnívora.
 
 ## Azar y selección
 
 `Headless <semilla> <ticks> neutral` corre un mundo donde los genes se heredan y mutan pero no hacen
 nada. Es la vara de medir: lo que pase igual en él no es selección. `measure.ps1` compara los dos.
-Tras 8000 ticks los mundos con selección tienen de 26 a 32 genes por bacteria y los neutros unos 16.
+Tras 8000 ticks los mundos con selección tienen de 32 a 34 genes por bacteria y los neutros unos 17. De defensa,
+2,2 a 2,4 por herbívoro contra 0,5 a 1,2; y si los ataques no hacen daño, tras 10000 ticks se queda en unos 0,3.
 
 ## Ficheros
 

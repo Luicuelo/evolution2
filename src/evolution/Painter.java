@@ -24,6 +24,9 @@ final class Painter {
     private static final int[] PASTURE = { 0xA88420, 0x2F9440, 0x2F62C4 };
     private static final int CARRION = 0x8A2A34;
     private static final float RADIUS = 1.15f;
+    /** Genes of ADVANCE it takes to grow a flagellum; the ancestor has fewer. */
+    static final int FLAGELLUM = 6;
+    private static final int SPIKE = 0xF4EFE0;
     /** Plants by how green they look: the last leaves hardly show. */
     private static final int[] LUSH = new int[World.PLANT_MAX + 1];
 
@@ -180,7 +183,8 @@ final class Painter {
 
     /**
      * A capsule with a bright wall and an inside that empties with the reserve. Meat eaters have a
-     * heavier head and a thin tail, and those with more ADVANCE genes a longer flagellum: the shape tells the life.
+     * heavier head and a thin tail, only those with enough ADVANCE genes have a flagellum, longer the more
+     * they have, and genes of defence cover the wall with spikes: the shape tells the life.
      */
     private void draw(Organism o, float x, float y, float scale, int color, float strength, long tick, int low,
             int high) {
@@ -188,12 +192,16 @@ final class Painter {
         float radius = RADIUS * scale;
         float half = o.getLength() * scale / 2 - radius;
         float full = o.getFullness();
-        drawFlagellum(o, x - o.cos * half, y - o.sin * half, scale, color, strength * 0.75f, tick, low, high);
+        if (o.body.getThrust() >= FLAGELLUM) {
+            drawFlagellum(o, x - o.cos * half, y - o.sin * half, scale, color, strength * 0.75f, tick, low, high);
+        }
+        int defence = o.body.getDefence();
+        float spike = defence == 0 ? 0 : radius * Math.min(1.1f, 0.4f + 0.14f * defence);
 
         int inside = mix(0x0A0C12, color, (int) (60 + 150 * full));
         int bright = mix(color, 0xFFFFFF, 60);
         float wall = Math.max(1, 0.32f * scale);
-        float reach = radius * 1.35f + 1;
+        float reach = radius * 1.45f + spike + 1;
         int fromX = Math.max(0, (int) (x - Math.abs(o.cos) * half - reach));
         int toX = Math.min(width - 1, (int) (x + Math.abs(o.cos) * half + reach));
         int fromY = Math.max(low, (int) (y - Math.abs(o.sin) * half - reach));
@@ -207,7 +215,11 @@ final class Painter {
                 float offY = dy - along * o.sin;
                 float distance = (float) Math.sqrt(offX * offX + offY * offY);
                 float edge = radius * (1 + 0.45f * meat * along / half);
-                float cover = Math.min(1, edge - distance + 0.5f);
+                float tip = edge;
+                if (spike > 0 && distance > edge - 1) {
+                    tip += spike * spikes(dx * o.cos + dy * o.sin, dy * o.cos - dx * o.sin, radius, half);
+                }
+                float cover = Math.min(1, tip - distance + 0.5f);
                 if (cover <= 0) {
                     continue;
                 }
@@ -216,10 +228,32 @@ final class Painter {
                 if (scale > 5) {
                     shade = detail(shade, color, dx * o.cos + dy * o.sin, dy * o.cos - dx * o.sin, radius, half);
                 }
+                if (spike > 0) {
+                    shade = mix(shade, SPIKE, (int) (220 * Math.max(0, Math.min(1, distance - edge + 0.5f))));
+                }
                 int pixel = py * width + px;
                 pixels[pixel] = 0xFF000000 | mix(pixels[pixel], shade, (int) (256 * cover * strength));
             }
         }
+    }
+
+    /** How far out of the wall a spike reaches at a place, from 0 between two of them to 1 at the point of one. */
+    private static float spikes(float along, float across, float radius, float half) {
+        // The way along the wall from the tip of the head, the same on both sides.
+        float quarter = radius * (float) (Math.PI / 2);
+        float side = Math.abs(across);
+        float way;
+        if (along > half) {
+            way = radius * (float) Math.atan2(side, along - half);
+        } else if (along > -half) {
+            way = quarter + half - along;
+        } else {
+            way = quarter + 2 * half + radius * (float) Math.atan2(-half - along, side);
+        }
+        float whole = 2 * quarter + 2 * half;
+        float at = way / whole * Math.round(whole / (radius * 1.25f));
+        float off = 2 * Math.abs(at - Math.round(at));
+        return (1 - off) * (1 - off);
     }
 
     /** Seen from close by: the nucleoid, and a gleam along one side. */
@@ -235,7 +269,7 @@ final class Painter {
 
     private void drawFlagellum(Organism o, float x, float y, float scale, int color, float strength, long tick,
             int low, int high) {
-        float length = (1.5f + Math.min(7, 0.7f * o.body.count(Action.ADVANCE))) * scale;
+        float length = (3 + Math.min(7, 0.7f * (o.body.getThrust() - FLAGELLUM))) * scale;
         float thickness = Math.max(0.7f, 0.17f * scale);
         float step = Math.max(0.7f, thickness * 0.8f);
         // The beat follows the clock and the pace, so it stops with the world.

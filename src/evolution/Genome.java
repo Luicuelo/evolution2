@@ -33,6 +33,7 @@ final class Genome {
     private final float[] digestion = new float[Food.COUNT];
     private final int[] counts = new int[Action.COUNT];
     private final int size;
+    private final int thrust;
 
     private Genome(byte[][] chains, byte[] foods) {
         this.chains = chains;
@@ -53,6 +54,13 @@ final class Genome {
             }
         }
         size = genes;
+        int advances = 0;
+        for (Stimulus stimulus : Stimulus.ALL) {
+            for (byte gene : chains[stimulus.ordinal()]) {
+                advances += gene == Action.ADVANCE.ordinal() && stimulus.isFeltBy(isCarnivore()) ? 1 : 0;
+            }
+        }
+        thrust = advances;
     }
 
     /** The ancestor of everything: eats a bit of any plant, goes on, and splits when it can. */
@@ -174,7 +182,17 @@ final class Genome {
         return counts[action.ordinal()];
     }
 
-    /** Genes in all the chains of orders. */
+    /** Genes of ADVANCE in the chains it can feel: the silent ones move nobody. */
+    int getThrust() {
+        return thrust;
+    }
+
+    /** Genes that cover the body with spikes. */
+    int getDefence() {
+        return count(Action.DEFENCE);
+    }
+
+    /** Genes in all the chains but that of the foods. */
     int getSize() {
         return size;
     }

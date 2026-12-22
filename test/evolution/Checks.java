@@ -18,7 +18,7 @@ final class Checks {
 
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
-                Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::births,
+                Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::spikes, Checks::births,
                 Checks::torus, Checks::zones, Checks::meadows, Checks::manure).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -343,6 +343,51 @@ final class Checks {
         put(world, 2, HUNTER, 101, 100, 1000);
         run(world, 60);
         check("carnivores do not attack each other", world.getKilled() == 0 && world.getOrganisms().size() == 2);
+    }
+
+    /** What a gene of defence saves its owner, what it costs, and what it does to who bites. */
+    private static void spikes() {
+        String[] bodies = { "YYYY", "YYYY body:DF", "YYYY body:DF,DF" };
+        double[] lost = new double[3];
+        for (int i = 0; i < 3; i++) {
+            Simulation world = empty(5);
+            Organism[] prey = new Organism[100];
+            for (int j = 0; j < 100; j++) {
+                float x = 20 + j % 10 * 40;
+                float y = 20 + j / 10 * 40;
+                put(world, 2 * j + 1, Genome.read("MMMM prey:AT"), x, y, 3000);
+                prey[j] = put(world, 2 * j + 2, Genome.read(bodies[i]), x + 3, y, 4000);
+            }
+            run(world, Simulation.TURN_TICKS);
+            for (Organism o : prey) {
+                lost[i] += (4000 - o.reserve - Simulation.TURN_TICKS * (10 + 3 * i)) / 100.0;
+            }
+        }
+        check(String.format("each gene of defence halves the wounds (%.0f, %.0f, %.0f)", lost[0], lost[1], lost[2]),
+                Math.abs(lost[1] / lost[0] - 0.5) < 0.08 && Math.abs(lost[2] / lost[1] - 0.5) < 0.08);
+
+        int[] left = new int[4];
+        String[] lives = { "YYYY", "YYYY body:DF,DF", "YYYY alone:AD,AD", "YYYY body:DF,DF alone:AD,AD" };
+        for (int i = 0; i < 4; i++) {
+            Simulation world = empty(5);
+            Organism o = put(world, 1, Genome.read(lives[i]), 100, 100, 3000);
+            run(world, 60);
+            left[i] = o.reserve;
+        }
+        check("defence makes living dearer, and moving too",
+                left[1] < left[0] && left[2] - left[3] > left[0] - left[1]);
+
+        Simulation world = empty(5);
+        put(world, 1, Genome.read("MMMM prey:AT"), 100, 100, 300);
+        Organism prey = put(world, 2, Genome.read("YYYY body:DF,DF,DF,DF,DF,DF,DF,DF"), 103, 100, 3000);
+        long matter = world.getMatter();
+        run(world, Simulation.TURN_TICKS);
+        check("a weak hunter dies on the spikes of its prey, once and without losing matter",
+                world.getImpaled() == 1 && world.getStarved() == 0 && world.getOrganisms().size() == 1 && !prey.dead
+                        && world.getMatter() == matter);
+        check("only the ADVANCE genes that can be felt move the body",
+                Genome.read("YYYY prey:AD,AD hunter:AD").getThrust() == 1
+                        && Genome.ancestor().getThrust() < Painter.FLAGELLUM);
     }
 
     private static void births() {

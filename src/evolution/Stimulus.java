@@ -17,7 +17,9 @@ enum Stimulus {
     /** Nobody of its kind in sight. */
     ALONE("alone", SPLIT, TURN_LEFT, TURN_RIGHT, ADVANCE),
     /** There was not a single order to obey. */
-    NOTHING("nothing", TURN_LEFT, TURN_RIGHT, ADVANCE);
+    NOTHING("nothing", TURN_LEFT, TURN_RIGHT, ADVANCE),
+    /** Not something felt but what the body is made of: its genes are never obeyed. */
+    BODY("body", DEFENCE);
 
     static final Stimulus[] ALL = values();
     static final int COUNT = ALL.length;
@@ -40,6 +42,6 @@ enum Stimulus {
 
     /** Whether a bacterium of this kind can ever feel it: plants are nothing to a carnivore. */
     boolean isFeltBy(boolean carnivore) {
-        return carnivore ? ordinal() >= Food.PLANTS && this != HUNTER : this != PREY;
+        return this != BODY && (carnivore ? ordinal() >= Food.PLANTS && this != HUNTER : this != PREY);
     }
 }
