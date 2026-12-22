@@ -14,8 +14,8 @@ final class World {
 
     private static final int START_SOIL = 500;
     private static final int START_PLANT = 300;
-    private static final int WARM_UP = 40;
-    private static final float GROWTH = 0.55f;
+    private static final int WARM_UP = 80;
+    private static final float GROWTH = 0.275f;
     /** Soil at which a plant grows at half its best. */
     private static final float HALF_FED = 200;
     /** Plant from which a pasture sows around it, and up to which a cell can be taken by another one. */
@@ -27,11 +27,11 @@ final class World {
     private static final float MANURED = 4;
     /** How far seeds fall, and how many of them each visit. */
     private static final int THROW = 2;
-    private static final int SEEDS = 2;
+    private static final int SEEDS = 1;
     /** Plants per cell, among those around, at which there is nothing left for any of them to grow. */
     private static final float CROWD = 600;
     /** A bare cell sprouts once in this many visits, hardly ever with a seed the wind has brought. */
-    private static final int SPROUT_VISITS = 300;
+    private static final int SPROUT_VISITS = 600;
     private static final int WIND = 100;
     private static final int[] RING_X = { 1, 1, 0, -1, -1, -1, 0, 1, 3, 2, 0, -2, -3, -2, 0, 2 };
     private static final int[] RING_Y = { 0, 1, 1, 1, 0, -1, -1, -1, 0, 2, 3, 2, 0, -2, -3, -2 };
@@ -327,6 +327,21 @@ final class World {
         int blockY = Math.floorMod((int) Math.floor(y), height) / BLOCK;
         float full = BLOCK * BLOCK * PLANT_MAX * (food == Food.MEAT.ordinal() ? 0.25f : 1);
         return Math.min(1, smell[food][blockY * blocks + blockX] / full);
+    }
+
+    /** The pasture with the most cells. */
+    Food getWidest() {
+        int[] cells = new int[Food.PLANTS];
+        for (byte kind : species) {
+            cells[kind]++;
+        }
+        int best = 0;
+        for (int kind = 1; kind < cells.length; kind++) {
+            if (cells[kind] > cells[best]) {
+                best = kind;
+            }
+        }
+        return Food.ALL[best];
     }
 
     /** All the matter of one kind of food in the world. */

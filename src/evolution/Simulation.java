@@ -17,6 +17,8 @@ final class Simulation {
 
     /** Units per tick of being alive. */
     private static final int BASAL = 10;
+    /** The same for a carnivore, which idles between meals: without it hunters starve where prey is scarce. */
+    private static final int CARNIVORE_BASAL = 4;
     /** Age in ticks at which being alive costs twice as much; it keeps growing by the square. */
     private static final float OLD_AGE = 1500;
 
@@ -39,8 +41,8 @@ final class Simulation {
     /** How far bacteria are seen, and how far food is smelled. */
     static final float SIGHT = 11;
     private static final float NOSE = 7;
-    /** How strong a food must smell to be felt. */
-    private static final float PLANT_SCENT = 0.15f;
+    /** How strong a food must smell to be felt. What is not felt is not eaten: grass is grazed down to this. */
+    private static final float PLANT_SCENT = 0.03f;
     private static final float MEAT_SCENT = 0.10f;
 
     private static final float REACH = 6;
@@ -81,7 +83,7 @@ final class Simulation {
         this.neutral = neutral;
         dice = new Dice(seed);
         world = new World(WIDTH, HEIGHT, dice);
-        Genome ancestor = Genome.ancestor();
+        Genome ancestor = Genome.ancestor(world.getWidest());
         for (int i = 0; i < FOUNDERS; i++) {
             Organism founder = new Organism(++lastId, null, null, ancestor, ancestor, 0);
             founder.x = dice.unit() * WIDTH;
@@ -166,7 +168,8 @@ final class Simulation {
         o.y = world.wrapY(o.y + o.sin * o.speed);
         o.speed *= GLIDE;
         float age = (tick - o.born) / OLD_AGE;
-        burn(o, dice.round((BASAL + SPIKE_LIVING * o.body.getDefence()) * (1 + age * age)));
+        int basal = o.body.isCarnivore() ? CARNIVORE_BASAL : BASAL;
+        burn(o, dice.round((basal + SPIKE_LIVING * o.body.getDefence()) * (1 + age * age)));
         if (o.reserve <= 0) {
             starved++;
             die(o);

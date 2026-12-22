@@ -81,7 +81,7 @@ final class Checks {
 
     private static void genomes() {
         Dice dice = new Dice(2);
-        Genome genome = Genome.ancestor();
+        Genome genome = Genome.ancestor(Food.YELLOW);
         boolean legal = true;
         boolean whole = true;
         boolean written = true;
@@ -387,7 +387,7 @@ final class Checks {
                         && world.getMatter() == matter);
         check("only the ADVANCE genes that can be felt move the body",
                 Genome.read("YYYY prey:AD,AD hunter:AD").getThrust() == 1
-                        && Genome.ancestor().getThrust() < Painter.FLAGELLUM);
+                        && Genome.ancestor(Food.YELLOW).getThrust() < Painter.FLAGELLUM);
     }
 
     private static void births() {
@@ -450,7 +450,7 @@ final class Checks {
         check("nothing is negative, too full or out of the world", sane);
         check("smells match a recount", counted);
         double genes = world.getOrganisms().stream().mapToInt(o -> o.genome.getSize()).average().orElse(0);
-        check("the chains of the ancestor have grown", genes > 1.3 * Genome.ancestor().getSize());
+        check("the chains of the ancestor have grown", genes > 1.3 * Genome.ancestor(Food.YELLOW).getSize());
     }
 
     private static void torus() {

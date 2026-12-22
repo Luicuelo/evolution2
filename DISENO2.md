@@ -4,8 +4,8 @@ Notas de diseño, 2026-12-22. `DISENO.txt` describe `evolution` y la versión de
 
 ## Idea
 
-Un mundo cerrado, un solo antepasado con 13 genes que casi solo sabe
-comer del pasto amarillo y ninguna meta. Todo lo demás son genes que se copian, se pierden y se
+Un mundo cerrado, un solo antepasado con 13 genes que sobre todo come
+del pasto más extendido de su mundo y ninguna meta. Todo lo demás son genes que se copian, se pierden y se
 acumulan, y se tienen que poder ver.
 
 ## Materia
@@ -29,7 +29,7 @@ mueve de un sitio a otro y ninguna la crea ni la destruye, así que el total es 
 - La carne es abono. La semilla que cae sobre ella se la come y arranca ya crecida (hasta 160 más), así que
   puede sembrar enseguida: sobre una mortandad, el frente corre. La hierba con carne encima crece hasta
   cuatro veces más deprisa.
-- En el suelo pelado duermen semillas de su zona. Despierta una de cada 300 veces que se mira la celda (una
+- En el suelo pelado duermen semillas de su zona. Despierta una de cada 600 veces que se mira la celda (una
   mirada cada 25 ticks), y una de cada 100 de ellas es de otro pasto, traída por el viento.
 
 ## Genoma: cadenas de genes
@@ -68,6 +68,9 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
   y pagan a medias; si no, es una copia con mutaciones. Sin ese reparto el sexo se perdía.
 - Hay escasez: se aprovecha la mitad de la planta y tres cuartos de la carne, y comer cuesta 24, así que
   rebuscar donde casi no queda nada sale a pérdidas.
+- Se huele la hierba desde el 3 % de lo que cabe, y lo que no se huele no se come. Por eso pueden arrasar una zona:
+  con el umbral en el 15 % siempre quedaba un resto repartido por igual, y las poblaciones no oscilaban.
+- Una carnívora gasta en reposo 4 por tick y una herbívora 10: entre presa y presa pasa mucho tiempo.
 - Un ataque arranca reserva: dos tercios los traga quien ataca y el resto cae al suelo como carne, para
   quien llegue antes. Solo atacan las carnívoras, y solo a herbívoras.
 - Cada gen de defensa reduce a la mitad las heridas y le quita 40 a quien muerde, que puede morir de ello. A
@@ -85,8 +88,9 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 
 `Headless <semilla> <ticks> neutral` corre un mundo donde los genes se heredan y mutan pero no hacen
 nada. Es la vara de medir: lo que pase igual en él no es selección. `measure.ps1` compara los dos.
-Tras 8000 ticks los mundos con selección tienen de 32 a 34 genes por bacteria y los neutros unos 17. De defensa,
-2,2 a 2,4 por herbívoro contra 0,5 a 1,2; y si los ataques no hacen daño, tras 10000 ticks se queda en unos 0,3.
+Tras 8000 ticks los mundos con selección tienen de 22 a 26 genes por bacteria y los neutros unos 17. La defensa
+sigue a la caza: 1,6 por herbívoro donde ya hay cazadores y 0,1 donde aún no (0,6 a 0,9 en los neutros). La fecha
+en que aparecen los cazadores varía mucho: hay mundos con apenas ninguno a los 8000 ticks.
 
 ## Ficheros
 

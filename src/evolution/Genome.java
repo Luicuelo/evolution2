@@ -63,9 +63,10 @@ final class Genome {
         thrust = advances;
     }
 
-    /** The ancestor of everything: eats a bit of any plant, goes on, and splits when it can. */
-    static Genome ancestor() {
-        return read("YYYYYGGBBM yellow:EA,EA,AD green:EA,EA,AD blue:EA,EA,AD mate:SP alone:SP nothing:AD,TL");
+    /** The ancestor of everything: eats a bit of any plant, one above all, goes on, and splits when it can. */
+    static Genome ancestor(Food pasture) {
+        char favourite = LETTERS.charAt(pasture.ordinal());
+        return read("YYGGBBM".replace("" + favourite + favourite, ("" + favourite).repeat(5)) + " yellow:EA,EA,AD green:EA,EA,AD blue:EA,EA,AD mate:SP alone:SP nothing:AD,TL");
     }
 
     /** Reads a genome from its diet and its chains, like that of the ancestor. */
