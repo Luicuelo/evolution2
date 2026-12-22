@@ -19,7 +19,7 @@ final class Checks {
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
                 Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::births,
-                Checks::torus, Checks::zones).parallelStream().forEach(Runnable::run);
+                Checks::torus, Checks::zones, Checks::meadows).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -188,6 +188,45 @@ final class Checks {
         check("a turn obeys its chain once, in order", story.toString().equals("012"));
         check("only what is felt is obeyed", o.feels(Stimulus.ALONE) && !o.feels(Stimulus.NOTHING));
         check("left and right cancel out", Math.abs(o.goal) < 1e-5 && o.speed > 0);
+    }
+
+    /** Ground eaten bare greens again little by little, and never in one go. */
+    private static void meadows() {
+        Simulation world = empty(13);
+        World ground = world.world;
+        for (int y = 0; y < 60; y++) {
+            for (int x = 0; x < 60; x++) {
+                int cell = ground.cell(170 + x, 170 + y);
+                ground.addSoil(cell, ground.graze(cell, World.PLANT_MAX));
+            }
+        }
+        long full = plants(ground);
+        long[] grown = new long[4];
+        long fastest = 0;
+        long before = full;
+        for (int t = 1; t <= 800; t++) {
+            world.tick();
+            long now = plants(ground);
+            fastest = Math.max(fastest, now - before);
+            before = now;
+            if (t % 200 == 0) {
+                grown[t / 200 - 1] = now - full;
+            }
+        }
+        check("a meadow grows back little by little (" + Arrays.toString(grown) + ")",
+                grown[0] > 0 && grown[1] > grown[0] && grown[3] > 3 * grown[0]);
+        check("and never all of a sudden", fastest < grown[3] / 100);
+    }
+
+    /** All the plant of the square that meadows() clears. */
+    private static long plants(World ground) {
+        long total = 0;
+        for (int y = 0; y < 60; y++) {
+            for (int x = 0; x < 60; x++) {
+                total += ground.getPlant(ground.cell(170 + x, 170 + y));
+            }
+        }
+        return total;
     }
 
     /** With nobody eating, zones keep still; the one that is eaten bare loses ground to the others. */

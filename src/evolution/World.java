@@ -15,20 +15,23 @@ final class World {
     private static final int START_SOIL = 500;
     private static final int START_PLANT = 300;
     private static final int WARM_UP = 40;
-    private static final float GROWTH = 0.18f;
+    private static final float GROWTH = 0.55f;
     /** Soil at which a plant grows at half its best. */
     private static final float HALF_FED = 200;
     /** Plant from which a pasture sows around it, and up to which a cell can be taken by another one. */
-    private static final int STRONG = 300;
-    private static final int WEAK = 60;
+    private static final int STRONG = 200;
+    private static final int WEAK = 40;
     private static final int SEED = 50;
     /** How far seeds fall, and how many of them each visit. */
-    private static final int THROW = 3;
+    private static final int THROW = 2;
     private static final int SEEDS = 2;
-    /** Every so many ticks a pasture blooms: the least radius, up to twice as much, and the plant it gets. */
-    private static final int BLOOM_TICKS = 180;
-    private static final int BLOOM_MIN = 17;
-    private static final int BLOOM = 650;
+    /** Plants per cell, among those around, at which there is nothing left for any of them to grow. */
+    private static final float CROWD = 600;
+    /** A bare cell sprouts once in this many visits, hardly ever with a seed the wind has brought. */
+    private static final int SPROUT_VISITS = 300;
+    private static final int WIND = 100;
+    private static final int[] RING_X = { 1, 1, 0, -1, -1, -1, 0, 1, 3, 2, 0, -2, -3, -2, 0, 2 };
+    private static final int[] RING_Y = { 0, 1, 1, 1, 0, -1, -1, -1, 0, 2, 3, 2, 0, -2, -3, -2 };
     private static final float ROT = 0.03f;
 
     final int width;
@@ -37,6 +40,8 @@ final class World {
     private final int[] plant;
     private final byte[] species;
     private final int[] meat;
+    /** How good the ground of each cell is, around 1 and always the same: fronts do not advance evenly. */
+    private final float[] fertility;
     private final int[][] smell;
     private final int blocks;
 
@@ -56,7 +61,11 @@ final class World {
         // Where each pasture starts: the one with the highest of three smooth maps. After that they fight.
         float[][] climate = new float[Food.PLANTS][];
         for (int i = 0; i < climate.length; i++) {
-            climate[i] = noise(dice);
+            climate[i] = noise(dice, 4);
+        }
+        fertility = noise(dice, 25);
+        for (int cell = 0; cell < size; cell++) {
+            fertility[cell] = 0.2f + 1.6f * fertility[cell];
         }
         for (int cell = 0; cell < size; cell++) {
             soil[cell] = START_SOIL;
@@ -75,9 +84,9 @@ final class World {
     }
 
     /** Two octaves of value noise that join at the edges of the torus. */
-    private float[] noise(Dice dice) {
+    private float[] noise(Dice dice, int coarse) {
         float[] map = new float[width * height];
-        for (int knots = 4, weight = 3; weight > 0; knots *= 2, weight -= 2) {
+        for (int knots = coarse, weight = 3; weight > 0; knots *= 2, weight -= 2) {
             float[] values = new float[knots * knots];
             for (int i = 0; i < values.length; i++) {
                 values[i] = dice.unit() * weight / 4;
@@ -142,18 +151,21 @@ final class World {
                 visit(x, y, dice);
             }
         }
-        if (tick % BLOOM_TICKS == 0) {
-            bloom(dice);
-        }
     }
 
     private void visit(int x, int y, Dice dice) {
         int cell = y * width + x;
         int mass = plant[cell];
-        float growth = GROWTH * mass * (PLANT_MAX - mass) / PLANT_MAX * soil[cell] / (soil[cell] + HALF_FED);
-        int change = Math.min(soil[cell], dice.round(growth));
-        soil[cell] -= change;
-        setPlant(cell, mass + change);
+        if (mass == 0) {
+            sprout(cell, dice);
+        } else {
+            // The more plants around, the less there is for each: the edge of a meadow outgrows its middle.
+            float room = Math.max(0, 1 - getPlants(x, y) / CROWD);
+            float growth = GROWTH * fertility[cell] * room * mass * (PLANT_MAX - mass) / PLANT_MAX * soil[cell] / (soil[cell] + HALF_FED);
+            int change = Math.min(soil[cell], dice.round(growth));
+            soil[cell] -= change;
+            setPlant(cell, mass + change);
+        }
         for (int i = 0; i < SEEDS && plant[cell] >= STRONG; i++) {
             sow(cell, cell(x + dice.below(2 * THROW + 1) - THROW, y + dice.below(2 * THROW + 1) - THROW));
         }
@@ -164,6 +176,27 @@ final class World {
         }
         spread(cell, y * width + (x + 1) % width);
         spread(cell, (y + 1) % height * width + x);
+    }
+
+    /** Seeds sleep in the bare ground of a zone, and one wakes up now and then. */
+    private void sprout(int cell, Dice dice) {
+        if (soil[cell] < SEED || dice.below(SPROUT_VISITS) != 0) {
+            return;
+        }
+        if (dice.below(WIND) == 0) {
+            species[cell] = (byte) dice.below(Food.PLANTS);
+        }
+        soil[cell] -= SEED;
+        setPlant(cell, SEED);
+    }
+
+    /** Plants per cell around one, from the cells of two rings: round, so that no grid shows in the grass. */
+    private float getPlants(int x, int y) {
+        int mass = 4 * plant[y * width + x];
+        for (int i = 0; i < RING_X.length; i++) {
+            mass += plant[cell(x + RING_X[i], y + RING_Y[i])];
+        }
+        return mass / (4f + RING_X.length);
     }
 
     /**
@@ -207,39 +240,16 @@ final class World {
         setPlant(cell, mass);
     }
 
-    /** The scarcest pasture blooms where the ground has been grazed down, out of what the soil keeps. */
-    private void bloom(Dice dice) {
-        int centerX = dice.below(width);
-        int centerY = dice.below(height);
-        int[] cells = new int[Food.PLANTS];
-        for (byte kind : species) {
-            cells[kind]++;
-        }
-        int scarcest = 0;
-        for (int i = 1; i < Food.PLANTS; i++) {
-            if (cells[i] < cells[scarcest]) {
-                scarcest = i;
-            }
-        }
-        int radius = BLOOM_MIN + dice.below(BLOOM_MIN);
-        for (int y = -radius; y <= radius; y++) {
-            for (int x = -radius; x <= radius; x++) {
-                int cell = cell(centerX + x, centerY + y);
-                if (x * x + y * y <= radius * radius && plant[cell] <= WEAK) {
-                    take(cell, scarcest);
-                    int risen = Math.min(soil[cell], BLOOM);
-                    soil[cell] -= risen;
-                    setPlant(cell, plant[cell] + risen);
-                }
-            }
-        }
-    }
-
-    /** Soil seeps towards the poorer of two cells. */
+    /** Soil seeps towards the poorer of two cells, and plants of a kind even out by their roots. */
     private void spread(int a, int b) {
         int flow = (soil[a] - soil[b]) / 4;
         soil[a] -= flow;
         soil[b] += flow;
+        if (species[a] == species[b] && plant[a] > 0 && plant[b] > 0) {
+            int runner = (plant[a] - plant[b]) / 8;
+            setPlant(a, plant[a] - runner);
+            setPlant(b, plant[b] + runner);
+        }
     }
 
     // ---- Moving matter ----------------------------------------------------------------------

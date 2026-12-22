@@ -13,19 +13,21 @@ acumulan, y se tienen que poder ver.
 Todo es la misma materia, en unidades enteras: suelo, plantas, bacterias y carne. Cada regla la
 mueve de un sitio a otro y ninguna la crea ni la destruye, así que el total es siempre el mismo.
 
-- La planta crece tomando suelo. Comida entera, muere: solo vuelve si la siembra una vecina.
+- La planta crece tomando suelo. Comida entera, muere: solo vuelve si la siembra una vecina o despierta una semilla.
 - Vivir y moverse gasta reserva, que vuelve al suelo. Lo que no se digiere también.
 - Un muerto deja su cuerpo y su reserva como carne, que se pudre y vuelve al suelo.
 
 ## Suelo y zonas
 
-- 400 x 400 celdas en un toro, repartidas entre tres pastos. Solo la hierba crecida (300 de 1000) siembra a
-  su alrededor.
-- Una semilla prende en suelo pelado o donde el pasto ajeno está arrasado (60 o menos), y solo si el suyo
-  es el que más hierba viva tiene en las 20 x 20 celdas de alrededor. Así las zonas avanzan como frentes:
-  la que tiene demasiadas bacterias encima pierde terreno.
-- Cada 180 ticks el pasto más escaso rebrota en tierra agotada: un prado de 17 a 33 celdas de radio que sale
-  de lo que guarda el suelo. Sin estos brotes el mundo se volvía un pasto raso, igual en todas partes.
+- 400 x 400 celdas en un toro, repartidas entre tres pastos. Todo crece poco a poco y desde lo que hay vivo.
+- La hierba crece según su masa, la fertilidad de su celda (fija e irregular) y el suelo, y se frena cuanta
+  más hierba haya alrededor: con 600 por celda de media ya no crece. Por eso el borde de un prado, con
+  sitio libre, avanza más deprisa que su centro.
+- La hierba con 200 o más siembra a una o dos celdas. La semilla prende en suelo pelado, o donde el pasto
+  ajeno está arrasado (40 o menos), si el suyo es el que más hierba viva tiene en las 20 x 20 celdas de
+  alrededor. Así las zonas avanzan como frentes y la que tiene demasiadas bacterias encima pierde terreno.
+- En el suelo pelado duermen semillas de su zona. Despierta una de cada 300 veces que se mira la celda (una
+  mirada cada 25 ticks), y una de cada 100 de ellas es de otro pasto, traída por el viento.
 
 ## Genoma: cadenas de genes
 
@@ -70,7 +72,7 @@ Diez cadenas de longitud libre (0 a 30): una de órdenes por estímulo y una de 
 
 `Headless <semilla> <ticks> neutral` corre un mundo donde los genes se heredan y mutan pero no hacen
 nada. Es la vara de medir: lo que pase igual en él no es selección. `measure.ps1` compara los dos.
-Tras 8000 ticks los mundos con selección tienen unos 27 genes por bacteria y los neutros de 15 a 17.
+Tras 8000 ticks los mundos con selección tienen de 26 a 32 genes por bacteria y los neutros unos 16.
 
 ## Ficheros
 
