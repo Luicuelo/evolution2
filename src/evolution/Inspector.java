@@ -89,7 +89,7 @@ final class Inspector extends Pane {
         for (Stimulus stimulus : Stimulus.ALL) {
             // The chains of what it feels now are lit; the gene it is obeying, brighter still.
             boolean silent = !stimulus.isFeltBy(o.genome.isCarnivore());
-            boolean felt = !o.dead && (o.feels(stimulus) || stimulus == Stimulus.BODY && o.genome.getDefence() > 0);
+            boolean felt = !o.dead && (o.feels(stimulus) || stimulus == Stimulus.BODY && o.genome.getLength(stimulus) > 0);
             int length = o.genome.getLength(stimulus);
             Theme.write(pen, stimulus.label, 0, y + 12, felt ? Theme.HEAD : Theme.SMALL,
                     felt ? Theme.TEXT : Theme.SOFT);

@@ -15,5 +15,5 @@ $runs | ForEach-Object -ThrottleLimit $Jobs -Parallel {
     if ($LASTEXITCODE -ne 0) { throw "seed $($_.Seed) failed" }
     $last = ($csv | ConvertFrom-Csv)[-1]
     [pscustomobject]@{ world = $_.Kind; seed = $_.Seed; herbivores = $last.herbivores; carnivores = $last.carnivores
-        hunters = $last.hunters; genes = $last.genes; pureness = $last.pureness; killed = $last.killed; defence = $last.defence }
+        hunters = $last.hunters; genes = $last.genes; pureness = $last.pureness; killed = $last.killed; defence = $last.defence; smell = $last.smell }
 } | Sort-Object world, seed | Format-Table -AutoSize

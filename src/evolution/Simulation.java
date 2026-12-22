@@ -42,7 +42,12 @@ final class Simulation {
     static final float SIGHT = 11;
     private static final float NOSE = 7;
     /** How strong a food must smell to be felt. What is not felt is not eaten: grass is grazed down to this. */
-    private static final float PLANT_SCENT = 0.03f;
+    private static final float PLANT_SCENT = 0.15f;
+    /** Each gene of smell halves that for plants, and takes this part off the bites of fully grown ones. */
+    private static final float FINE_MOUTH = 0.3f;
+    /** Plant from which a stalk starts to be tough, and at which it is fully grown. */
+    private static final int TENDER = 200;
+    private static final int TOUGH = 600;
     private static final float MEAT_SCENT = 0.10f;
 
     private static final float REACH = 6;
@@ -231,7 +236,7 @@ final class Simulation {
                 o.foodY[food] = y;
             }
         }
-        return best > (food == Food.MEAT.ordinal() ? MEAT_SCENT : PLANT_SCENT);
+        return best > (food == Food.MEAT.ordinal() ? MEAT_SCENT : PLANT_SCENT / (1 << o.body.getSmell()));
     }
 
     private void seeOthers(Organism o) {
@@ -292,7 +297,7 @@ final class Simulation {
             case TURN_LEFT -> o.goal -= QUARTER;
             case TURN_RIGHT -> o.goal += QUARTER;
             case ADVANCE -> o.speed = Math.min(SPEED_MAX, o.speed + PUSH);
-            case DEFENCE -> throw new IllegalStateException("defence is not an order");
+            case DEFENCE, SMELL -> throw new IllegalStateException(action.label + " is not an order");
         }
     }
 
@@ -322,7 +327,9 @@ final class Simulation {
         for (int i = 0; i < 9; i++) {
             int cell = world.cell((int) o.x + i % 3 - 1, (int) o.y + i / 3 - 1);
             int room = Organism.RESERVE_MAX - o.reserve;
-            int bite = Math.round(GRAZE_BITE * o.body.getDigestion(world.getSpecies(cell)));
+            float tough = Math.max(0, Math.min(1, (world.getPlant(cell) - TENDER) / (float) (TOUGH - TENDER)));
+            float mouth = Math.max(0, 1 - FINE_MOUTH * o.body.getSmell() * tough);
+            int bite = Math.round(GRAZE_BITE * mouth * o.body.getDigestion(world.getSpecies(cell)));
             int grass = world.graze(cell, Math.min(room, bite));
             bite = Math.round(MEAT_BITE * o.body.getDigestion(Food.MEAT.ordinal()));
             int flesh = world.takeMeat(cell, Math.min(room - grass, bite));

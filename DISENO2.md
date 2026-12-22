@@ -44,7 +44,7 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 | `prey` | es carnívora y ve un herbívoro |
 | `hunter` | es herbívora y ve un carnívoro |
 | `nothing` | no hay ninguna otra orden que cumplir |
-| `body` | nunca: no son órdenes, sus genes de defensa actúan por estar |
+| `body` | nunca: no son órdenes, sus genes de defensa y olfato actúan por estar |
 
 - Órdenes: comer, atacar, dividirse, girar hacia, girar en contra, izquierda, derecha y avanzar. Cada
   una cuesta materia cada vez que se cumple, así que una cadena larga sale cara.
@@ -68,8 +68,9 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
   y pagan a medias; si no, es una copia con mutaciones. Sin ese reparto el sexo se perdía.
 - Hay escasez: se aprovecha la mitad de la planta y tres cuartos de la carne, y comer cuesta 24, así que
   rebuscar donde casi no queda nada sale a pérdidas.
-- Se huele la hierba desde el 3 % de lo que cabe, y lo que no se huele no se come. Por eso pueden arrasar una zona:
-  con el umbral en el 15 % siempre quedaba un resto repartido por igual, y las poblaciones no oscilaban.
+- Lo que no se huele no se come. Sin genes de olfato se huele la hierba desde el 15 % de lo que cabe, y cada gen
+  baja ese límite a la mitad: con dos o más apuran una zona. A cambio, cada uno quita un 30 % del bocado a los
+  tallos crecidos (600 o más; por debajo de 200, nada). Conviven las que siegan y las que apuran, y se turnan.
 - Una carnívora gasta en reposo 4 por tick y una herbívora 10: entre presa y presa pasa mucho tiempo.
 - Un ataque arranca reserva: dos tercios los traga quien ataca y el resto cae al suelo como carne, para
   quien llegue antes. Solo atacan las carnívoras, y solo a herbívoras.
@@ -82,15 +83,16 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 - Flagelo: solo con 6 o más genes de avance en cadenas que pueda sentir, y más largo cuantos más tenga. La
   antepasada tiene 4 y nace sin él. Es solo dibujo: la velocidad la dan las órdenes de avanzar.
 - Pinchos en el borde: genes de defensa, más largos cuantos más tenga.
+- Dos antenas: herbívora con genes de olfato, más largas cuantos más tenga. En una carnívora están mudos.
 - Cabeza ancha y rojo: carnívora.
 
 ## Azar y selección
 
 `Headless <semilla> <ticks> neutral` corre un mundo donde los genes se heredan y mutan pero no hacen
 nada. Es la vara de medir: lo que pase igual en él no es selección. `measure.ps1` compara los dos.
-Tras 8000 ticks los mundos con selección tienen de 22 a 26 genes por bacteria y los neutros unos 17. La defensa
-sigue a la caza: 1,6 por herbívoro donde ya hay cazadores y 0,1 donde aún no (0,6 a 0,9 en los neutros). La fecha
-en que aparecen los cazadores varía mucho: hay mundos con apenas ninguno a los 8000 ticks.
+Tras 8000 ticks los mundos con selección tienen de 26 a 32 genes por bacteria y los neutros unos 16. De olfato, 0,8
+a 1,8 por herbívoro contra 0,2 a 0,6. La defensa sigue a la caza: unos 2 donde se caza mucho, 0,1 donde los
+cazadores acaban de llegar y 0,4 en los neutros.
 
 ## Ficheros
 

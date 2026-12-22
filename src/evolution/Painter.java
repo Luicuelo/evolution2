@@ -184,7 +184,8 @@ final class Painter {
     /**
      * A capsule with a bright wall and an inside that empties with the reserve. Meat eaters have a
      * heavier head and a thin tail, only those with enough ADVANCE genes have a flagellum, longer the more
-     * they have, and genes of defence cover the wall with spikes: the shape tells the life.
+     * they have, and genes of defence cover the wall with spikes, and those
+     * of smell give it two antennae: the shape tells the life.
      */
     private void draw(Organism o, float x, float y, float scale, int color, float strength, long tick, int low,
             int high) {
@@ -194,6 +195,9 @@ final class Painter {
         float full = o.getFullness();
         if (o.body.getThrust() >= FLAGELLUM) {
             drawFlagellum(o, x - o.cos * half, y - o.sin * half, scale, color, strength * 0.75f, tick, low, high);
+        }
+        if (o.body.getSmell() > 0) {
+            drawAntennae(o, x + o.cos * half, y + o.sin * half, scale, mix(color, 0xFFFFFF, 110), strength, tick, low, high);
         }
         int defence = o.body.getDefence();
         float spike = defence == 0 ? 0 : radius * Math.min(1.1f, 0.4f + 0.14f * defence);
@@ -283,6 +287,27 @@ final class Painter {
         }
     }
 
+    /** Two curved feelers with a knob, on both sides of the head: the finer the smell, the longer. */
+    private void drawAntennae(Organism o, float x, float y, float scale, int color, float strength, long tick,
+            int low, int high) {
+        float length = Math.min(3.4f, 1.8f + 0.4f * o.body.getSmell()) * scale;
+        float thickness = Math.max(0.6f, 0.13f * scale);
+        float step = Math.max(0.6f, thickness * 0.8f);
+        for (int side = -1; side <= 1; side += 2) {
+            float angle = o.heading + side * (0.45f + 0.12f * (float) Math.sin(tick * 0.11f + o.id + side));
+            float px = x + RADIUS * scale * 0.8f * (float) Math.cos(angle);
+            float py = y + RADIUS * scale * 0.8f * (float) Math.sin(angle);
+            for (float at = 0; at < length; at += step) {
+                dot(px, py, thickness, color, strength, low, high);
+                // They bend outwards.
+                float bend = angle + side * 0.8f * at / length;
+                px += step * (float) Math.cos(bend);
+                py += step * (float) Math.sin(bend);
+            }
+            dot(px, py, Math.max(0.9f, 0.3f * scale), color, strength, low, high);
+        }
+    }
+
     private void dot(float x, float y, float radius, int color, float strength, int low, int high) {
         for (int py = Math.max(low, (int) (y - radius - 0.5f)); py <= Math.min(high - 1, (int) (y + radius + 0.5f)); py++) {
             for (int px = Math.max(0, (int) (x - radius - 0.5f)); px <= Math.min(width - 1, (int) (x + radius + 0.5f)); px++) {
@@ -320,7 +345,7 @@ final class Painter {
         copy.reserve = o.reserve;
         copy.speed = o.dead ? 0 : o.speed;
         copy.setHeading(0);
-        float scale = height / 4.2f;
-        draw(copy, width * 0.68f, height / 2f, scale, dietColor(o.genome), 1, o.dead ? 0 : tick, 0, height);
+        float scale = height / 5.2f;
+        draw(copy, width * 0.54f, height / 2f, scale, dietColor(o.genome), 1, o.dead ? 0 : tick, 0, height);
     }
 }

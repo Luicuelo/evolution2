@@ -193,6 +193,11 @@ final class Genome {
         return count(Action.DEFENCE);
     }
 
+    /** Genes that smell the last leaves. They are for plants, so in a carnivore they are silent. */
+    int getSmell() {
+        return isCarnivore() ? 0 : count(Action.SMELL);
+    }
+
     /** Genes in all the chains but that of the foods. */
     int getSize() {
         return size;

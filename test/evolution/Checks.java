@@ -18,7 +18,7 @@ final class Checks {
 
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
-                Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::spikes, Checks::births,
+                Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::births,
                 Checks::torus, Checks::zones, Checks::meadows, Checks::manure).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -388,6 +388,52 @@ final class Checks {
         check("only the ADVANCE genes that can be felt move the body",
                 Genome.read("YYYY prey:AD,AD hunter:AD").getThrust() == 1
                         && Genome.ancestor(Food.YELLOW).getThrust() < Painter.FLAGELLUM);
+    }
+
+    /** Who smells better finds the last leaves, and gets less of the grown stalks. */
+    private static void noses() {
+        String[] bodies = { "YYYY yellow:EA", "YYYY body:SM yellow:EA", "YYYY body:SM,SM yellow:EA" };
+        int[] levels = { 60, 100, 700 };
+        int[][] eaten = new int[3][3];
+        for (int level = 0; level < 3; level++) {
+            for (int i = 0; i < 3; i++) {
+                Simulation world = empty(5);
+                World ground = world.world;
+                int spot = -1;
+                for (int cell = 0; cell < ground.width * ground.height && spot < 0; cell++) {
+                    spot = isYellowAround(ground, cell) ? cell : -1;
+                }
+                int left = spot % ground.width;
+                int top = spot / ground.width;
+                for (int c = 0; c < 900; c++) {
+                    int cell = ground.cell(left + c % 30, top + c / 30);
+                    ground.addSoil(cell, ground.graze(cell, Math.max(0, ground.getPlant(cell) - levels[level])));
+                }
+                Organism o = put(world, 1, Genome.read(bodies[i]), left + 15, top + 15, 1000);
+                run(world, Simulation.TURN_TICKS);
+                eaten[level][i] = o.reserve;
+            }
+        }
+        check("the last leaves are for who can smell them",
+                eaten[0][0] == eaten[0][1] && eaten[0][2] > eaten[0][0] && eaten[1][1] > eaten[1][0]);
+        check("and grown stalks for who cannot", eaten[2][0] > eaten[2][1] && eaten[2][1] > eaten[2][2]);
+        check("smell is silent in a carnivore", Genome.read("MMMM body:SM").getSmell() == 0);
+    }
+
+    /** Whether the 30 cells right and down from one are all yellow and grown. */
+    private static boolean isYellowAround(World ground, int cell) {
+        int x = cell % ground.width;
+        int y = cell / ground.width;
+        for (int i = 0; i < 900; i++) {
+            if (x > ground.width - 30 || y > ground.height - 30) {
+                return false;
+            }
+            int near = ground.cell(x + i % 30, y + i / 30);
+            if (ground.getSpecies(near) != 0 || ground.getPlant(near) < 100) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void births() {

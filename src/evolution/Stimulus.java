@@ -19,7 +19,7 @@ enum Stimulus {
     /** There was not a single order to obey. */
     NOTHING("nothing", TURN_LEFT, TURN_RIGHT, ADVANCE),
     /** Not something felt but what the body is made of: its genes are never obeyed. */
-    BODY("body", DEFENCE);
+    BODY("body", DEFENCE, SMELL);
 
     static final Stimulus[] ALL = values();
     static final int COUNT = ALL.length;
