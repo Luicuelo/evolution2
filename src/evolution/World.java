@@ -22,6 +22,9 @@ final class World {
     private static final int STRONG = 200;
     private static final int WEAK = 40;
     private static final int SEED = 50;
+    /** Meat is manure: what a seed takes of it to start with, and how many times faster grass grows on plenty. */
+    private static final int MANURE = 160;
+    private static final float MANURED = 4;
     /** How far seeds fall, and how many of them each visit. */
     private static final int THROW = 2;
     private static final int SEEDS = 2;
@@ -161,8 +164,10 @@ final class World {
         } else {
             // The more plants around, the less there is for each: the edge of a meadow outgrows its middle.
             float room = Math.max(0, 1 - getPlants(x, y) / CROWD);
-            float growth = GROWTH * fertility[cell] * room * mass * (PLANT_MAX - mass) / PLANT_MAX * soil[cell] / (soil[cell] + HALF_FED);
-            int change = Math.min(soil[cell], dice.round(growth));
+            float manure = 1 + (MANURED - 1) * Math.min(1, meat[cell] / 50f);
+            float growth = GROWTH * fertility[cell] * manure * room * mass
+                    * (PLANT_MAX - mass) / PLANT_MAX * soil[cell] / (soil[cell] + HALF_FED);
+            int change = Math.min(Math.min(soil[cell], PLANT_MAX - mass), dice.round(growth));
             soil[cell] -= change;
             setPlant(cell, mass + change);
         }
@@ -202,6 +207,7 @@ final class World {
     /**
      * A seed takes root where nothing lives, or where another pasture has been grazed down; but only
      * if its own is the one with the most living plants around. So zones advance as a front.
+     * On meat it starts full grown, and can sow in its turn at once: over the dead, fronts run.
      */
     private void sow(int from, int to) {
         if (plant[to] > (species[to] == species[from] ? 0 : WEAK) || getStrongest(to) != species[from]) {
@@ -209,7 +215,9 @@ final class World {
         }
         take(to, species[from]);
         setPlant(from, plant[from] - SEED);
-        setPlant(to, plant[to] + SEED);
+        int eaten = Math.min(meat[to], MANURE);
+        addMeat(to, -eaten);
+        setPlant(to, plant[to] + SEED + eaten);
     }
 
     /** The pasture with the most living matter in the 25 blocks around a cell. */

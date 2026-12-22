@@ -19,7 +19,7 @@ final class Checks {
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
                 Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::births,
-                Checks::torus, Checks::zones, Checks::meadows).parallelStream().forEach(Runnable::run);
+                Checks::torus, Checks::zones, Checks::meadows, Checks::manure).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -190,16 +190,39 @@ final class Checks {
         check("left and right cancel out", Math.abs(o.goal) < 1e-5 && o.speed > 0);
     }
 
+    /** Next to living grass, bare ground with meat on it is taken much sooner than without. */
+    private static void manure() {
+        int[] taken = new int[2];
+        for (int meat = 0; meat < 2; meat++) {
+            Simulation world = empty(13);
+            World ground = world.world;
+            clear(ground);
+            for (int i = 0; meat == 1 && i < 400; i++) {
+                ground.dropMeat(171.5f + i % 20 * 3, 171.5f + i / 20 * 3, 900);
+            }
+            long matter = world.getMatter();
+            run(world, 150);
+            for (int i = 0; i < 3600; i++) {
+                taken[meat] += ground.getPlant(ground.cell(170 + i % 60, 170 + i / 60)) >= 200 ? 1 : 0;
+            }
+            check("manure makes no matter", world.getMatter() == matter);
+        }
+        check("grass runs over meat (" + taken[1] + " cells against " + taken[0] + ")", taken[1] > 2 * taken[0]);
+    }
+
+    /** Eats bare a square of 60 cells from 170, 170. */
+    private static void clear(World ground) {
+        for (int i = 0; i < 3600; i++) {
+            int cell = ground.cell(170 + i % 60, 170 + i / 60);
+            ground.addSoil(cell, ground.graze(cell, World.PLANT_MAX));
+        }
+    }
+
     /** Ground eaten bare greens again little by little, and never in one go. */
     private static void meadows() {
         Simulation world = empty(13);
         World ground = world.world;
-        for (int y = 0; y < 60; y++) {
-            for (int x = 0; x < 60; x++) {
-                int cell = ground.cell(170 + x, 170 + y);
-                ground.addSoil(cell, ground.graze(cell, World.PLANT_MAX));
-            }
-        }
+        clear(ground);
         long full = plants(ground);
         long[] grown = new long[4];
         long fastest = 0;

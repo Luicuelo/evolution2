@@ -26,6 +26,9 @@ mueve de un sitio a otro y ninguna la crea ni la destruye, así que el total es 
 - La hierba con 200 o más siembra a una o dos celdas. La semilla prende en suelo pelado, o donde el pasto
   ajeno está arrasado (40 o menos), si el suyo es el que más hierba viva tiene en las 20 x 20 celdas de
   alrededor. Así las zonas avanzan como frentes y la que tiene demasiadas bacterias encima pierde terreno.
+- La carne es abono. La semilla que cae sobre ella se la come y arranca ya crecida (hasta 160 más), así que
+  puede sembrar enseguida: sobre una mortandad, el frente corre. La hierba con carne encima crece hasta
+  cuatro veces más deprisa.
 - En el suelo pelado duermen semillas de su zona. Despierta una de cada 300 veces que se mira la celda (una
   mirada cada 25 ticks), y una de cada 100 de ellas es de otro pasto, traída por el viento.
 
