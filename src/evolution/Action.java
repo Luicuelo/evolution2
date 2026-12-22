@@ -2,7 +2,7 @@ package evolution;
 
 /** What a gene can order. The cost, in matter, is paid every time it is obeyed. */
 enum Action {
-    EAT("EA", "eat", 8, 0xF2C14E),
+    EAT("EA", "eat", 24, 0xF2C14E),
     ATTACK("AT", "attack", 20, 0xF0524F),
     SPLIT("SP", "split", 4, 0xE58AC8),
     TURN_TO("TT", "turn to", 2, 0x5ED0A8),

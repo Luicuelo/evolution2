@@ -38,8 +38,8 @@ enum Stimulus {
         return (byte) alphabet[dice.below(alphabet.length)].ordinal();
     }
 
-    /** Whether a bacterium of this kind can ever feel it. */
+    /** Whether a bacterium of this kind can ever feel it: plants are nothing to a carnivore. */
     boolean isFeltBy(boolean carnivore) {
-        return this != (carnivore ? HUNTER : PREY);
+        return carnivore ? ordinal() >= Food.PLANTS && this != HUNTER : this != PREY;
     }
 }

@@ -57,7 +57,7 @@ final class Genome {
 
     /** The ancestor of everything: eats a bit of any plant, goes on, and splits when it can. */
     static Genome ancestor() {
-        return read("YYYGGGBBBMM yellow:EA,EA,AD green:EA,EA,AD blue:EA,EA,AD mate:SP alone:SP nothing:AD,TL");
+        return read("YYYYYGGBBM yellow:EA,EA,AD green:EA,EA,AD blue:EA,EA,AD mate:SP alone:SP nothing:AD,TL");
     }
 
     /** Reads a genome from its diet and its chains, like that of the ancestor. */

@@ -19,7 +19,7 @@ final class Checks {
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
                 Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::births,
-                Checks::torus).parallelStream().forEach(Runnable::run);
+                Checks::torus, Checks::zones).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -138,8 +138,8 @@ final class Checks {
         check("a specialist digests its plant whole, a generalist less of all than its share",
                 Math.abs(yellow.getDigestion(0) - 1) < 1e-4
                         && mixed.getDigestion(0) + mixed.getDigestion(1) + mixed.getDigestion(2) < 0.7f);
-        check("with half its diet of meat it is a carnivore, and plants are of no use to it",
-                half.isCarnivore() && half.getDigestion(0) == 0 && half.isHunter());
+        check("with half its diet of meat it is a carnivore, and plants are nothing to it",
+                half.isCarnivore() && half.getDigestion(0) == 0 && half.isHunter() && !Stimulus.GREEN.isFeltBy(true));
         check("a herbivore can carry the genes of a hunter, silent",
                 !less.isCarnivore() && !less.isHunter() && !Stimulus.PREY.isFeltBy(false));
     }
@@ -190,6 +190,40 @@ final class Checks {
         check("left and right cancel out", Math.abs(o.goal) < 1e-5 && o.speed > 0);
     }
 
+    /** With nobody eating, zones keep still; the one that is eaten bare loses ground to the others. */
+    private static void zones() {
+        for (int eaten = 0; eaten < 2; eaten++) {
+            Simulation world = empty(11);
+            World ground = world.world;
+            long matter = world.getMatter();
+            int before = count(ground, 0);
+            for (int t = 0; t < 1500; t++) {
+                world.tick();
+                for (int cell = 0; eaten == 1 && t % 10 == 0 && cell < ground.width * ground.height; cell++) {
+                    if (ground.getSpecies(cell) == 0) {
+                        ground.addSoil(cell, ground.graze(cell, World.PLANT_MAX));
+                    }
+                }
+            }
+            int after = count(ground, 0);
+            if (eaten == 0) {
+                check("with nobody eating, the zones keep still", before == after);
+            } else {
+                check("a zone eaten bare loses ground to its neighbours (from " + before + " to " + after + " cells)",
+                        after < 0.8 * before);
+            }
+            check("and no matter is made or lost", world.getMatter() == matter);
+        }
+    }
+
+    private static int count(World ground, int kind) {
+        int cells = 0;
+        for (int cell = 0; cell < ground.width * ground.height; cell++) {
+            cells += ground.getSpecies(cell) == kind ? 1 : 0;
+        }
+        return cells;
+    }
+
     private static void meals() {
         Simulation world = empty(4);
         long before = world.getMatter();
@@ -197,8 +231,7 @@ final class Checks {
         int cell = ground.cell(50, 50);
         int plant = ground.getPlant(cell);
         int taken = ground.graze(cell, 100000);
-        check("grazing leaves the roots", ground.getPlant(cell) == Math.min(plant, World.ROOTS)
-                && taken == Math.max(0, plant - World.ROOTS));
+        check("grazing can take the whole plant", ground.getPlant(cell) == 0 && taken == plant);
         ground.addSoil(cell, taken);
         check("and loses nothing", world.getMatter() == before);
 

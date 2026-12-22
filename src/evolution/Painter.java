@@ -19,17 +19,17 @@ final class Painter {
         }
     }
 
-    private static final int BARE = 0x090B10;
-    private static final int RICH = 0x1D1814;
-    private static final int CARRION = 0xA8323E;
-    private static final int[] PASTURE = { 0x8A6A1C, 0x2A7A38, 0x2A519E };
+    /** The ground of each zone, hardly a hint of its colour, and its plants, far brighter. */
+    private static final int[] ZONE = { 0x110E08, 0x09110B, 0x090D16 };
+    private static final int[] PASTURE = { 0xA88420, 0x2F9440, 0x2F62C4 };
+    private static final int CARRION = 0x8A2A34;
     private static final float RADIUS = 1.15f;
-    /** Plants by how green they look: thin pastures must show, so it is far from linear. */
+    /** Plants by how green they look: the last leaves hardly show. */
     private static final int[] LUSH = new int[World.PLANT_MAX + 1];
 
     static {
         for (int mass = 0; mass < LUSH.length; mass++) {
-            LUSH[mass] = (int) Math.round(256 * Math.pow(mass / (double) World.PLANT_MAX, 0.6));
+            LUSH[mass] = (int) Math.round(256 * Math.pow(mass / (double) World.PLANT_MAX, 0.8));
         }
     }
 
@@ -81,9 +81,9 @@ final class Painter {
         }
         IntStream.range(0, world.height).parallel().forEach(y -> {
             for (int cell = y * world.width; cell < (y + 1) * world.width; cell++) {
-                int color = mix(BARE, RICH, Math.min(256, world.getSoil(cell) / 6));
-                color = mix(color, PASTURE[world.getSpecies(cell)], LUSH[world.getPlant(cell)]);
-                ground[cell] = mix(color, CARRION, Math.min(200, 2 * world.getMeat(cell)));
+                int zone = world.getSpecies(cell);
+                int color = mix(ZONE[zone], PASTURE[zone], LUSH[world.getPlant(cell)]);
+                ground[cell] = mix(color, CARRION, Math.min(200, world.getMeat(cell)));
             }
         });
         // Every pixel is blended from the four cells around it, in 256ths.

@@ -4,24 +4,28 @@ Notas de diseño, 2026-12-22. `DISENO.txt` describe `evolution` y la versión de
 
 ## Idea
 
-Un mundo cerrado, un solo antepasado con 13 genes y ninguna meta. Todo lo demás son genes que se
-copian, se pierden y se acumulan, y se tienen que poder ver.
+Un mundo cerrado, un solo antepasado con 13 genes que casi solo sabe
+comer del pasto amarillo y ninguna meta. Todo lo demás son genes que se copian, se pierden y se
+acumulan, y se tienen que poder ver.
 
 ## Materia
 
 Todo es la misma materia, en unidades enteras: suelo, plantas, bacterias y carne. Cada regla la
 mueve de un sitio a otro y ninguna la crea ni la destruye, así que el total es siempre el mismo.
 
-- La planta crece tomando suelo. Pastar nunca se lleva la raíz (60 de 1000).
+- La planta crece tomando suelo. Comida entera, muere: solo vuelve si la siembra una vecina.
 - Vivir y moverse gasta reserva, que vuelve al suelo. Lo que no se digiere también.
 - Un muerto deja su cuerpo y su reserva como carne, que se pudre y vuelve al suelo.
 
-## Suelo y clima
+## Suelo y zonas
 
-- 400 x 400 celdas en un toro. Cada pasto tiene un mapa suave de dónde se encuentra a gusto.
-- Los tres mapas se deslizan en direcciones distintas, una celda cada 400 ticks: las fronteras se mueven.
-- El suelo desnudo brota solo, con el pasto que mejor vive allí. Sin esto el mundo se apagaba en
-  unos 60.000 ticks.
+- 400 x 400 celdas en un toro, repartidas entre tres pastos. Solo la hierba crecida (300 de 1000) siembra a
+  su alrededor.
+- Una semilla prende en suelo pelado o donde el pasto ajeno está arrasado (60 o menos), y solo si el suyo
+  es el que más hierba viva tiene en las 20 x 20 celdas de alrededor. Así las zonas avanzan como frentes:
+  la que tiene demasiadas bacterias encima pierde terreno.
+- Cada 180 ticks el pasto más escaso rebrota en tierra agotada: un prado de 17 a 33 celdas de radio que sale
+  de lo que guarda el suelo. Sin estos brotes el mundo se volvía un pasto raso, igual en todas partes.
 
 ## Genoma: cadenas de genes
 
@@ -40,7 +44,7 @@ Diez cadenas de longitud libre (0 a 30): una de órdenes por estímulo y una de 
   una cuesta materia cada vez que se cumple, así que una cadena larga sale cara.
 - Cada 12 ticks mira a su alrededor y pone en fila las cadenas activas. Las órdenes se reparten entre
   esos 12 ticks. El gen manda de golpe y el cuerpo gira y frena con suavidad.
-- La dieta (`YYGMM`) dice qué digiere. Con la mitad o más de `M` es carnívora y no digiere plantas.
+- La dieta (`YYGMM`) dice qué digiere. Con la mitad o más de `M` es carnívora: no digiere plantas ni las siente.
   Las herbívoras digieren `cuota ^ 1,4` de cada planta: la especialista gana a la generalista.
 - `prey` está muda en una herbívora, pero se hereda. Por eso un salto de dieta puede despertar de
   golpe a un cazador ya armado.
@@ -56,8 +60,9 @@ Diez cadenas de longitud libre (0 a 30): una de órdenes por estímulo y una de 
 
 - Para dividirse hacen falta 1900 de reserva. Con pareja que pueda pagar la mitad, el hijo es de las dos
   y pagan a medias; si no, es una copia con mutaciones. Sin ese reparto el sexo se perdía.
-- Ser carnívora cuesta más: el gasto de vivir crece con la cuota de carne, hasta el doble.
-- Un ataque arranca reserva: la mitad la traga quien ataca y el resto cae al suelo como carne, para
+- Hay escasez: se aprovecha la mitad de la planta y tres cuartos de la carne, y comer cuesta 24, así que
+  rebuscar donde casi no queda nada sale a pérdidas.
+- Un ataque arranca reserva: dos tercios los traga quien ataca y el resto cae al suelo como carne, para
   quien llegue antes. Solo atacan las carnívoras, y solo a herbívoras.
 - Envejecer encarece vivir.
 
@@ -65,7 +70,7 @@ Diez cadenas de longitud libre (0 a 30): una de órdenes por estímulo y una de 
 
 `Headless <semilla> <ticks> neutral` corre un mundo donde los genes se heredan y mutan pero no hacen
 nada. Es la vara de medir: lo que pase igual en él no es selección. `measure.ps1` compara los dos.
-Tras 6000 ticks los mundos con selección tienen 26-30 genes por bacteria y los neutros 15.
+Tras 8000 ticks los mundos con selección tienen unos 27 genes por bacteria y los neutros de 15 a 17.
 
 ## Ficheros
 

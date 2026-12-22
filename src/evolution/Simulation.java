@@ -15,8 +15,8 @@ final class Simulation {
     private static final int FOUNDERS = 150;
     private static final int FOUNDER_RESERVE = 1500;
 
-    /** Units per tick of being alive; meat eaters burn up to twice as much. */
-    private static final int BASAL = 8;
+    /** Units per tick of being alive. */
+    private static final int BASAL = 10;
     /** Age in ticks at which being alive costs twice as much; it keeps growing by the square. */
     private static final float OLD_AGE = 1500;
 
@@ -24,7 +24,8 @@ final class Simulation {
     private static final int GRAZE_BITE = 90;
     private static final int MEAT_BITE = 160;
     /** The part of what is eaten that stays in the body; the rest is manure. */
-    private static final float KEPT = 0.85f;
+    private static final float PLANT_KEPT = 0.5f;
+    private static final float MEAT_KEPT = 0.75f;
 
     /** Speed given by one ADVANCE, and the part of it left after a tick. */
     private static final float PUSH = 0.30f;
@@ -42,8 +43,8 @@ final class Simulation {
     private static final float PLANT_SCENT = 0.15f;
     private static final float MEAT_SCENT = 0.10f;
 
-    private static final float REACH = 3.5f;
-    private static final int DAMAGE = 1500;
+    private static final float REACH = 6;
+    private static final int DAMAGE = 2000;
 
     private static final int BUCKET = 8;
 
@@ -155,7 +156,7 @@ final class Simulation {
         o.y = world.wrapY(o.y + o.sin * o.speed);
         o.speed *= GLIDE;
         float age = (tick - o.born) / OLD_AGE;
-        burn(o, dice.round(BASAL * (1 + o.body.getMeat()) * (1 + age * age)));
+        burn(o, dice.round(BASAL * (1 + age * age)));
         if (o.reserve <= 0) {
             starved++;
             die(o);
@@ -181,8 +182,9 @@ final class Simulation {
     private void startTurn(Organism o) {
         o.forget();
         for (Food food : Food.ALL) {
-            if (smell(o, food.ordinal())) {
-                o.obey(Stimulus.ALL[food.ordinal()]);
+            Stimulus stimulus = Stimulus.ALL[food.ordinal()];
+            if (stimulus.isFeltBy(o.body.isCarnivore()) && smell(o, food.ordinal())) {
+                o.obey(stimulus);
             }
         }
         seeOthers(o);
@@ -307,12 +309,12 @@ final class Simulation {
             int cell = world.cell((int) o.x + i % 3 - 1, (int) o.y + i / 3 - 1);
             int room = Organism.RESERVE_MAX - o.reserve;
             int bite = Math.round(GRAZE_BITE * o.body.getDigestion(world.getSpecies(cell)));
-            int taken = world.graze(cell, Math.min(room, bite));
+            int grass = world.graze(cell, Math.min(room, bite));
             bite = Math.round(MEAT_BITE * o.body.getDigestion(Food.MEAT.ordinal()));
-            taken += world.takeMeat(cell, Math.min(room - taken, bite));
-            int kept = dice.round(KEPT * taken);
+            int flesh = world.takeMeat(cell, Math.min(room - grass, bite));
+            int kept = dice.round(PLANT_KEPT * grass + MEAT_KEPT * flesh);
             o.reserve += kept;
-            world.addSoil(cell, taken - kept);
+            world.addSoil(cell, grass + flesh - kept);
         }
     }
 
@@ -325,10 +327,10 @@ final class Simulation {
         return dx * dx + dy * dy <= REACH * REACH;
     }
 
-    /** A wound tears off reserve: half feeds the attacker and the rest falls as meat, for anybody. */
+    /** A wound tears off reserve: two thirds feed the attacker and the rest falls as meat, for anybody. */
     private void attack(Organism o, Organism victim) {
         int wound = Math.min(victim.reserve, Math.round(DAMAGE * o.body.getMeat() * (0.5f + dice.unit())));
-        int swallowed = Math.min(wound / 2, Organism.RESERVE_MAX - o.reserve);
+        int swallowed = Math.min(2 * wound / 3, Organism.RESERVE_MAX - o.reserve);
         victim.reserve -= wound;
         o.reserve += swallowed;
         world.dropMeat(victim.x, victim.y, wound - swallowed);

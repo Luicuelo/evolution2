@@ -7,8 +7,6 @@ package evolution;
  */
 final class World {
     static final int PLANT_MAX = 1000;
-    /** Grazing never takes the roots, so a pasture always grows back. */
-    static final int ROOTS = 60;
     /** The ground is revisited a slice of rows per tick, whole every this many ticks. */
     static final int ROUND = 25;
     /** Side of the blocks of cells in which smells are added up. */
@@ -17,18 +15,21 @@ final class World {
     private static final int START_SOIL = 500;
     private static final int START_PLANT = 300;
     private static final int WARM_UP = 40;
-    private static final float GROWTH = 0.19f;
-    private static final float WITHER = 0.06f;
+    private static final float GROWTH = 0.18f;
     /** Soil at which a plant grows at half its best. */
     private static final float HALF_FED = 200;
-    /** Bare ground sprouts once in this many visits, with this much, taken from its soil. */
-    private static final int SPORE_VISITS = 12;
-    private static final int SPROUT = 40;
+    /** Plant from which a pasture sows around it, and up to which a cell can be taken by another one. */
+    private static final int STRONG = 300;
+    private static final int WEAK = 60;
+    private static final int SEED = 50;
+    /** How far seeds fall, and how many of them each visit. */
+    private static final int THROW = 3;
+    private static final int SEEDS = 2;
+    /** Every so many ticks a pasture blooms: the least radius, up to twice as much, and the plant it gets. */
+    private static final int BLOOM_TICKS = 180;
+    private static final int BLOOM_MIN = 17;
+    private static final int BLOOM = 650;
     private static final float ROT = 0.03f;
-    /** Ticks the climate takes to move one cell. */
-    private static final int CLIMATE_TICKS = 400;
-    private static final int[] CLIMATE_X = { 1, -1, 0 };
-    private static final int[] CLIMATE_Y = { 0, 1, -1 };
 
     final int width;
     final int height;
@@ -36,13 +37,8 @@ final class World {
     private final int[] plant;
     private final byte[] species;
     private final int[] meat;
-    /** Where each pasture feels at home: a smooth map for each, slowly sliding over the ground. */
-    private final float[][] climate = new float[Food.PLANTS][];
-    private final float[][] home;
     private final int[][] smell;
     private final int blocks;
-    private int slideX;
-    private int slideY;
 
     World(int width, int height, Dice dice) {
         if (width % BLOCK != 0 || height % BLOCK != 0 || height % ROUND != 0 || width < 100 || height < 100) {
@@ -55,9 +51,10 @@ final class World {
         plant = new int[size];
         species = new byte[size];
         meat = new int[size];
-        home = new float[Food.PLANTS][size];
         blocks = width / BLOCK;
         smell = new int[Food.COUNT][blocks * (height / BLOCK)];
+        // Where each pasture starts: the one with the highest of three smooth maps. After that they fight.
+        float[][] climate = new float[Food.PLANTS][];
         for (int i = 0; i < climate.length; i++) {
             climate[i] = noise(dice);
         }
@@ -72,7 +69,7 @@ final class World {
             species[cell] = (byte) best;
             setPlant(cell, START_PLANT);
         }
-        for (int tick = 0; tick < WARM_UP * ROUND; tick++) {
+        for (int tick = 1; tick < WARM_UP * ROUND; tick++) {
             grow(tick, dice);
         }
     }
@@ -137,11 +134,6 @@ final class World {
     // ---- The ground lives -------------------------------------------------------------------
 
     void grow(long tick, Dice dice) {
-        if (tick % CLIMATE_TICKS == 0) {
-            slideX = (int) (tick / CLIMATE_TICKS % width);
-            slideY = (int) (tick / CLIMATE_TICKS % height);
-            settleClimate();
-        }
         int slice = height / ROUND;
         // Interleaved rows, so that no edge ever sweeps the picture.
         for (int i = 0; i < slice; i++) {
@@ -150,34 +142,20 @@ final class World {
                 visit(x, y, dice);
             }
         }
+        if (tick % BLOOM_TICKS == 0) {
+            bloom(dice);
+        }
     }
 
     private void visit(int x, int y, Dice dice) {
         int cell = y * width + x;
-        int kind = species[cell];
         int mass = plant[cell];
-        if (mass > 0) {
-            float comfort = home[kind][cell];
-            float growth = GROWTH * comfort * mass * (PLANT_MAX - mass) / PLANT_MAX * soil[cell] / (soil[cell] + HALF_FED);
-            int change = Math.min(soil[cell], dice.round(growth));
-            if (comfort < 0.2f) {
-                change -= Math.min(mass, dice.round(WITHER * mass) + 1);
-            }
-            soil[cell] -= change;
-            setPlant(cell, mass + change);
-            if (mass > PLANT_MAX / 8 && dice.below(8) == 0) {
-                sow(cell, kind, cell(x + dice.below(3) - 1, y + dice.below(3) - 1));
-            }
-        } else if (soil[cell] >= SPROUT && dice.below(SPORE_VISITS) == 0) {
-            int best = 0;
-            for (int i = 1; i < Food.PLANTS; i++) {
-                if (home[i][cell] > home[best][cell]) {
-                    best = i;
-                }
-            }
-            species[cell] = (byte) best;
-            soil[cell] -= SPROUT;
-            setPlant(cell, SPROUT);
+        float growth = GROWTH * mass * (PLANT_MAX - mass) / PLANT_MAX * soil[cell] / (soil[cell] + HALF_FED);
+        int change = Math.min(soil[cell], dice.round(growth));
+        soil[cell] -= change;
+        setPlant(cell, mass + change);
+        for (int i = 0; i < SEEDS && plant[cell] >= STRONG; i++) {
+            sow(cell, cell(x + dice.below(2 * THROW + 1) - THROW, y + dice.below(2 * THROW + 1) - THROW));
         }
         if (meat[cell] > 0) {
             int rotten = Math.min(meat[cell], dice.round(ROT * meat[cell]) + 1);
@@ -188,44 +166,73 @@ final class World {
         spread(cell, (y + 1) % height * width + x);
     }
 
-    /** A runner to a neighbouring cell, which takes it if it is bare or its plant is weaker there. */
-    private void sow(int from, int kind, int to) {
-        if (species[to] != kind) {
-            if (plant[to] > 0 && (plant[to] > PLANT_MAX / 5 && home[species[to]][to] >= 0.2f
-                    || home[kind][to] <= home[species[to]][to])) {
-                return;
-            }
-            soil[to] += plant[to];
-            setPlant(to, 0);
-            species[to] = (byte) kind;
+    /**
+     * A seed takes root where nothing lives, or where another pasture has been grazed down; but only
+     * if its own is the one with the most living plants around. So zones advance as a front.
+     */
+    private void sow(int from, int to) {
+        if (plant[to] > (species[to] == species[from] ? 0 : WEAK) || getStrongest(to) != species[from]) {
+            return;
         }
-        int runner = Math.min(20, PLANT_MAX - plant[to]);
-        setPlant(from, plant[from] - runner);
-        setPlant(to, plant[to] + runner);
+        take(to, species[from]);
+        setPlant(from, plant[from] - SEED);
+        setPlant(to, plant[to] + SEED);
     }
 
-    /** Works out where each pasture is at home; only needed when the climate has moved. */
-    private void settleClimate() {
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int cell = y * width + x;
-                float a = climateAt(0, x, y);
-                float b = climateAt(1, x, y);
-                float c = climateAt(2, x, y);
-                home[0][cell] = comfort(a, Math.max(b, c));
-                home[1][cell] = comfort(b, Math.max(a, c));
-                home[2][cell] = comfort(c, Math.max(a, b));
+    /** The pasture with the most living matter in the 25 blocks around a cell. */
+    private int getStrongest(int cell) {
+        int x = cell % width / BLOCK;
+        int y = cell / width / BLOCK;
+        int rows = height / BLOCK;
+        int best = 0;
+        int most = -1;
+        for (int kind = 0; kind < Food.PLANTS; kind++) {
+            int mass = 0;
+            for (int i = 0; i < 25; i++) {
+                mass += smell[kind][(y + i / 5 - 2 + rows) % rows * blocks + (x + i % 5 - 2 + blocks) % blocks];
+            }
+            if (mass > most) {
+                most = mass;
+                best = kind;
             }
         }
+        return best;
     }
 
-    /** How much at home a pasture is, 0 to 1: a half where it is as good as its best rival. */
-    private static float comfort(float own, float rival) {
-        return Math.max(0, Math.min(1, 0.5f + 5 * (own - rival)));
+    /** Changes the pasture of a cell; its plant is the same matter, now of the other kind. */
+    private void take(int cell, int kind) {
+        int mass = plant[cell];
+        setPlant(cell, 0);
+        species[cell] = (byte) kind;
+        setPlant(cell, mass);
     }
 
-    private float climateAt(int kind, int x, int y) {
-        return climate[kind][cell(x + CLIMATE_X[kind] * slideX, y + CLIMATE_Y[kind] * slideY)];
+    /** The scarcest pasture blooms where the ground has been grazed down, out of what the soil keeps. */
+    private void bloom(Dice dice) {
+        int centerX = dice.below(width);
+        int centerY = dice.below(height);
+        int[] cells = new int[Food.PLANTS];
+        for (byte kind : species) {
+            cells[kind]++;
+        }
+        int scarcest = 0;
+        for (int i = 1; i < Food.PLANTS; i++) {
+            if (cells[i] < cells[scarcest]) {
+                scarcest = i;
+            }
+        }
+        int radius = BLOOM_MIN + dice.below(BLOOM_MIN);
+        for (int y = -radius; y <= radius; y++) {
+            for (int x = -radius; x <= radius; x++) {
+                int cell = cell(centerX + x, centerY + y);
+                if (x * x + y * y <= radius * radius && plant[cell] <= WEAK) {
+                    take(cell, scarcest);
+                    int risen = Math.min(soil[cell], BLOOM);
+                    soil[cell] -= risen;
+                    setPlant(cell, plant[cell] + risen);
+                }
+            }
+        }
     }
 
     /** Soil seeps towards the poorer of two cells. */
@@ -255,9 +262,9 @@ final class World {
         soil[cell] += amount;
     }
 
-    /** Takes a bite of the plant of a cell, down to its roots. */
+    /** Takes a bite of the plant of a cell. Eaten whole it is dead: only seeds from around can bring it back. */
     int graze(int cell, int bite) {
-        int taken = Math.max(0, Math.min(bite, plant[cell] - ROOTS));
+        int taken = Math.min(bite, plant[cell]);
         setPlant(cell, plant[cell] - taken);
         return taken;
     }
