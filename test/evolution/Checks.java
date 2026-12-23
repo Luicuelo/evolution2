@@ -207,7 +207,23 @@ final class Checks {
             }
             check("manure makes no matter", world.getMatter() == matter);
         }
-        check("grass runs over meat (" + taken[1] + " cells against " + taken[0] + ")", taken[1] > 2 * taken[0]);
+        check("grass runs over dead bodies as they rot (" + taken[1] + " cells against " + taken[0] + ")",
+                taken[1] > 2 * taken[0]);
+
+        // In a desert nobody uses it: it goes from meat to manure, and from manure to nothing.
+        Simulation world = empty(13);
+        World ground = world.world;
+        clear(ground);
+        clearSeeds(ground, 170, 60);
+        ground.dropMeat(200, 200, 900);
+        int spot = ground.cell(200, 200);
+        int fresh = ground.getManure(spot);
+        run(world, 600);
+        int rotten = ground.getManure(spot);
+        run(world, 6000);
+        check("meat turns into manure, and manure is lost if nobody uses it (" + fresh + ", " + rotten + ", "
+                + ground.getManure(spot) + ")", fresh == 0 && rotten > 20 && ground.getManure(spot) < 5
+                && ground.getMeat(spot) == 0);
     }
 
     /** Eats bare a square of 60 cells from 170, 170. */
@@ -589,7 +605,8 @@ final class Checks {
             for (int cell = 0; cell < ground.width * ground.height; cell++) {
                 int plant = ground.getPlant(cell);
                 sane &= most(ground, cell) >= 0 && most(ground, cell) <= World.SEEDS_MAX;
-                sane &= plant >= 0 && plant <= World.PLANT_MAX && ground.getSoil(cell) >= 0 && ground.getMeat(cell) >= 0;
+                sane &= plant >= 0 && plant <= World.PLANT_MAX && ground.getSoil(cell) >= 0 && ground.getMeat(cell) >= 0
+                        && ground.getManure(cell) >= 0;
                 food[ground.getSpecies(cell)] += plant;
                 food[Food.MEAT.ordinal()] += ground.getMeat(cell);
             }

@@ -25,6 +25,7 @@ final class Painter {
     private static final int[] PASTURE = { 0xBE9626, 0x36A64A, 0x3F78E0 };
     /** Old plants turn to straw. */
     private static final int STRAW = 0x6A5A48;
+    private static final int MANURE = 0x3A2618;
     private static final int CARRION = 0x8A2A34;
     private static final float RADIUS = 1.15f;
     /** Genes of ADVANCE it takes to grow a flagellum; the ancestor has fewer. */
@@ -91,6 +92,7 @@ final class Painter {
                 for (int kind = 0; kind < Food.PLANTS; kind++) {
                     color = mix(color, SOWN[kind], Math.min(256, 50 * world.getSeeds(cell, kind)));
                 }
+                color = mix(color, MANURE, Math.min(200, 2 * world.getManure(cell)));
                 int mass = world.getPlant(cell);
                 if (mass > 0) {
                     int leaf = PASTURE[world.getSpecies(cell)];

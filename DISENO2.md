@@ -15,7 +15,7 @@ mueve de un sitio a otro y ninguna la crea ni la destruye, así que el total es 
 
 - La planta crece tomando suelo, y se lo devuelve al secarse. Las semillas también son materia.
 - Vivir y moverse gasta reserva, que vuelve al suelo. Lo que no se digiere también.
-- Un muerto deja su cuerpo y su reserva como carne, que se pudre y vuelve al suelo.
+- Un muerto deja su cuerpo y su reserva como carne, que se pudre, se vuelve abono y al final suelo.
 
 ## Suelo, semillas y plantas
 
@@ -31,7 +31,9 @@ regiones. Cada celda se visita una vez cada 25 ticks.
   cinco celdas y alguna hasta diez. De esa distancia depende lo deprisa que un pasto invade a otro.
 - **Vieja**: pasados entre 1300 y 2700 ticks deja de sembrar y crecer, se vuelve pajiza y pierde el 12 % por
   visita, que vuelve al suelo, hasta morir.
-- **Carne**: es abono. La hierba crece hasta cuatro veces más deprisa, brota cuatro veces antes y nace más grande.
+- **Abono**: la carne no ayuda a nadie mientras es carne. En cada visita un 3 % se vuelve abono, y con él la hierba
+  crece hasta cuatro veces más deprisa, brota cuatro veces antes y nace más grande. Cada visita se pierde un 2 % del
+  abono en el suelo. Se ve como tierra parda.
 - **Viento**: a una celda sin planta ni semillas le trae una de cualquier pasto cada 30000 visitas, para que
   ninguno se pierda del todo. De ahí salen islas que crecen poco a poco.
 
@@ -70,7 +72,8 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 - Para dividirse hacen falta 1900 de reserva. Con pareja que pueda pagar la mitad, el hijo es de las dos
   y pagan a medias; si no, es una copia con mutaciones. Sin ese reparto el sexo se perdía.
 - Hay escasez: se aprovecha la mitad de la planta y tres cuartos de la carne, y comer cuesta 24, así que
-  rebuscar donde casi no queda nada sale a pérdidas.
+  rebuscar donde casi no queda nada sale a pérdidas. Aprovechar menos de la planta no trae más muertes
+  sino menos bacterias, más hierba y ningún cazador: con 0,42 ya hay mundos que casi se apagan.
 - Lo que no se huele no se come. Sin genes de olfato se huele la hierba desde el 15 % de lo que cabe, y cada gen
   baja ese límite a la mitad: con dos o más apuran una zona. A cambio, cada uno quita un 30 % del bocado a los
   tallos crecidos (600 o más; por debajo de 200, nada). Conviven las que siegan y las que apuran, y se turnan.
