@@ -1,7 +1,9 @@
 package evolution;
 
+import java.util.Arrays;
+
 /**
- * The ground: a torus of cells holding soil, one plant and meat. All three are the same matter in
+ * The ground: a torus of cells holding soil, seeds, one plant and meat. All are the same matter in
  * whole units, and every method here only moves it from one place to another, so the total never
  * changes: what the living take is what the dead and the idle give back.
  */
@@ -12,27 +14,36 @@ final class World {
     /** Side of the blocks of cells in which smells are added up. */
     static final int BLOCK = 4;
 
-    private static final int START_SOIL = 500;
+    private static final int START_SOIL = 420;
+    private static final int START_SEEDS = 8;
     private static final int START_PLANT = 300;
     private static final int WARM_UP = 80;
-    private static final float GROWTH = 0.275f;
+    private static final float GROWTH = 0.4f;
     /** Soil at which a plant grows at half its best. */
     private static final float HALF_FED = 200;
-    /** Plant from which a pasture sows around it, and up to which a cell can be taken by another one. */
-    private static final int STRONG = 200;
-    private static final int WEAK = 40;
-    private static final int SEED = 50;
-    /** Meat is manure: what a seed takes of it to start with, and how many times faster grass grows on plenty. */
+    /** Plant from which it is grown up, and leaves seeds. */
+    static final int MATURE = 150;
+    /** What a seed is made of, and what comes up from it. */
+    static final int SEED = 10;
+    private static final int SPROUT = 50;
+    /** Visits a plant lives before it dries up, what it then loses in each, and the rest that falls at once. */
+    private static final float LIFE = 80;
+    private static final float WITHERING = 0.12f;
+    private static final int DRY = 25;
+    /** Meat is manure: what a sprout takes of it to start with, and how many times faster grass grows on plenty. */
     private static final int MANURE = 160;
-    private static final float MANURED = 4;
-    /** How far seeds fall, and how many of them each visit. */
+    private static final int MANURED = 4;
+    /** How far seeds fall, one in how many visits, and how many fit in a cell. */
     private static final int THROW = 2;
-    private static final int SEEDS = 1;
+    private static final int SOWING = 3;
+    static final int SEEDS_MAX = 12;
+    /** The part of the seeds that rots in each visit, and in how many of them one comes up in a bare cell. */
+    private static final float SEED_ROT = 0.02f;
+    private static final int SPROUTING = 12;
     /** Plants per cell, among those around, at which there is nothing left for any of them to grow. */
     private static final float CROWD = 600;
-    /** A bare cell sprouts once in this many visits, hardly ever with a seed the wind has brought. */
-    private static final int SPROUT_VISITS = 600;
-    private static final int WIND = 100;
+    /** Visits for the wind to bring a seed to a cell with none. */
+    private static final int WIND = 30000;
     private static final int[] RING_X = { 1, 1, 0, -1, -1, -1, 0, 1, 3, 2, 0, -2, -3, -2, 0, 2 };
     private static final int[] RING_Y = { 0, 1, 1, 1, 0, -1, -1, -1, 0, 2, 3, 2, 0, -2, -3, -2 };
     private static final float ROT = 0.03f;
@@ -41,11 +52,16 @@ final class World {
     final int height;
     private final int[] soil;
     private final int[] plant;
+    /** What the plant of each cell is, and the visits left before it is old. */
     private final byte[] species;
+    private final int[] life;
+    /** The seeds of each plant waiting in the ground of each cell: that is all there is to a zone. */
+    private final int[][] seeds;
     private final int[] meat;
     /** How good the ground of each cell is, around 1 and always the same: fronts do not advance evenly. */
     private final float[] fertility;
     private final int[][] smell;
+    private final int[][] seedSmell;
     private final int blocks;
 
     World(int width, int height, Dice dice) {
@@ -58,10 +74,13 @@ final class World {
         soil = new int[size];
         plant = new int[size];
         species = new byte[size];
+        life = new int[size];
+        seeds = new int[Food.PLANTS][size];
         meat = new int[size];
         blocks = width / BLOCK;
         smell = new int[Food.COUNT][blocks * (height / BLOCK)];
-        // Where each pasture starts: the one with the highest of three smooth maps. After that they fight.
+        seedSmell = new int[Food.PLANTS][smell[0].length];
+        // What is sown in each cell to start with: the plant with the highest of three smooth maps.
         float[][] climate = new float[Food.PLANTS][];
         for (int i = 0; i < climate.length; i++) {
             climate[i] = noise(dice, 4);
@@ -78,8 +97,9 @@ final class World {
                     best = i;
                 }
             }
-            species[cell] = (byte) best;
-            setPlant(cell, START_PLANT);
+            addSeeds(cell, best, START_SEEDS);
+            root(cell, best, START_PLANT, dice);
+            life[cell] = dice.below(life[cell]);
         }
         for (int tick = 1; tick < WARM_UP * ROUND; tick++) {
             grow(tick, dice);
@@ -158,41 +178,94 @@ final class World {
 
     private void visit(int x, int y, Dice dice) {
         int cell = y * width + x;
-        int mass = plant[cell];
-        if (mass == 0) {
+        rot(cell, dice);
+        if (plant[cell] == 0) {
             sprout(cell, dice);
+        } else if (life[cell] <= 0) {
+            wither(cell);
         } else {
-            // The more plants around, the less there is for each: the edge of a meadow outgrows its middle.
-            float room = Math.max(0, 1 - getPlants(x, y) / CROWD);
-            float manure = 1 + (MANURED - 1) * Math.min(1, meat[cell] / 50f);
-            float growth = GROWTH * fertility[cell] * manure * room * mass
-                    * (PLANT_MAX - mass) / PLANT_MAX * soil[cell] / (soil[cell] + HALF_FED);
-            int change = Math.min(Math.min(soil[cell], PLANT_MAX - mass), dice.round(growth));
-            soil[cell] -= change;
-            setPlant(cell, mass + change);
-        }
-        for (int i = 0; i < SEEDS && plant[cell] >= STRONG; i++) {
-            sow(cell, cell(x + dice.below(2 * THROW + 1) - THROW, y + dice.below(2 * THROW + 1) - THROW));
-        }
-        if (meat[cell] > 0) {
-            int rotten = Math.min(meat[cell], dice.round(ROT * meat[cell]) + 1);
-            addMeat(cell, -rotten);
-            soil[cell] += rotten;
+            life[cell]--;
+            thrive(x, y, cell, dice);
         }
         spread(cell, y * width + (x + 1) % width);
         spread(cell, (y + 1) % height * width + x);
     }
 
-    /** Seeds sleep in the bare ground of a zone, and one wakes up now and then. */
+    /** Meat and seeds go back to the ground little by little. */
+    private void rot(int cell, Dice dice) {
+        if (meat[cell] > 0) {
+            int rotten = Math.min(meat[cell], dice.round(ROT * meat[cell]) + 1);
+            addMeat(cell, -rotten);
+            soil[cell] += rotten;
+        }
+        for (int kind = 0; kind < Food.PLANTS; kind++) {
+            if (seeds[kind][cell] > 0) {
+                int rotten = dice.round(SEED_ROT * seeds[kind][cell]);
+                addSeeds(cell, kind, -rotten);
+                soil[cell] += rotten * SEED;
+            }
+        }
+    }
+
+    /** Young, a plant only grows; grown up, it leaves seeds around too. */
+    private void thrive(int x, int y, int cell, Dice dice) {
+        int mass = plant[cell];
+        // The more plants around, the less there is for each: the edge of a meadow outgrows its middle.
+        float room = Math.max(0, 1 - getPlants(x, y) / CROWD);
+        float manure = 1 + (MANURED - 1) * Math.min(1, meat[cell] / 50f);
+        float growth = GROWTH * fertility[cell] * manure * room * mass
+                * (PLANT_MAX - mass) / PLANT_MAX * soil[cell] / (soil[cell] + HALF_FED);
+        int change = Math.min(Math.min(soil[cell], PLANT_MAX - mass), dice.round(growth));
+        soil[cell] -= change;
+        setPlant(cell, mass + change);
+        if (plant[cell] >= MATURE && dice.below(SOWING) == 0) {
+            int to = cell(x + dice.below(2 * THROW + 1) - THROW, y + dice.below(2 * THROW + 1) - THROW);
+            if (countSeeds(to) < SEEDS_MAX) {
+                setPlant(cell, plant[cell] - SEED);
+                addSeeds(to, species[cell], 1);
+            }
+        }
+    }
+
+    /** An old plant leaves no more seeds, and dries up until there is nothing left of it. */
+    private void wither(int cell) {
+        int lost = plant[cell] <= DRY ? plant[cell] : Math.max(1, (int) (WITHERING * plant[cell]));
+        setPlant(cell, plant[cell] - lost);
+        soil[cell] += lost;
+    }
+
+    /** Where no plant stands one of the seeds comes up, any of them. On meat it does sooner, and half grown. */
     private void sprout(int cell, Dice dice) {
-        if (soil[cell] < SEED || dice.below(SPROUT_VISITS) != 0) {
+        int count = countSeeds(cell);
+        if (count == 0) {
+            // So that no pasture is ever lost for good, the wind brings a seed from far away.
+            if (soil[cell] >= SEED && dice.below(WIND) == 0) {
+                soil[cell] -= SEED;
+                addSeeds(cell, dice.below(Food.PLANTS), 1);
+            }
             return;
         }
-        if (dice.below(WIND) == 0) {
-            species[cell] = (byte) dice.below(Food.PLANTS);
+        if (dice.below(meat[cell] > 0 ? SPROUTING / MANURED : SPROUTING) != 0) {
+            return;
         }
-        soil[cell] -= SEED;
-        setPlant(cell, SEED);
+        int pick = dice.below(count);
+        int kind = 0;
+        while (pick >= seeds[kind][cell]) {
+            pick -= seeds[kind++][cell];
+        }
+        addSeeds(cell, kind, -1);
+        int eaten = Math.min(meat[cell], MANURE);
+        addMeat(cell, -eaten);
+        int drawn = Math.min(soil[cell], SPROUT - SEED);
+        soil[cell] -= drawn;
+        root(cell, kind, SEED + drawn + eaten, dice);
+    }
+
+    /** Some live twice as long as others, so that meadows do not die all at once. */
+    private void root(int cell, int kind, int mass, Dice dice) {
+        species[cell] = (byte) kind;
+        life[cell] = Math.round(LIFE * (0.67f + 0.67f * dice.unit()));
+        setPlant(cell, mass);
     }
 
     /** Plants per cell around one, from the cells of two rings: round, so that no grid shows in the grass. */
@@ -204,63 +277,20 @@ final class World {
         return mass / (4f + RING_X.length);
     }
 
-    /**
-     * A seed takes root where nothing lives, or where another pasture has been grazed down; but only
-     * if its own is the one with the most living plants around. So zones advance as a front.
-     * On meat it starts full grown, and can sow in its turn at once: over the dead, fronts run.
-     */
-    private void sow(int from, int to) {
-        if (plant[to] > (species[to] == species[from] ? 0 : WEAK) || getStrongest(to) != species[from]) {
-            return;
-        }
-        take(to, species[from]);
-        setPlant(from, plant[from] - SEED);
-        int eaten = Math.min(meat[to], MANURE);
-        addMeat(to, -eaten);
-        setPlant(to, plant[to] + SEED + eaten);
-    }
-
-    /** The pasture with the most living matter in the 25 blocks around a cell. */
-    private int getStrongest(int cell) {
-        int x = cell % width / BLOCK;
-        int y = cell / width / BLOCK;
-        int rows = height / BLOCK;
-        int best = 0;
-        int most = -1;
-        for (int kind = 0; kind < Food.PLANTS; kind++) {
-            int mass = 0;
-            for (int i = 0; i < 25; i++) {
-                mass += smell[kind][(y + i / 5 - 2 + rows) % rows * blocks + (x + i % 5 - 2 + blocks) % blocks];
-            }
-            if (mass > most) {
-                most = mass;
-                best = kind;
-            }
-        }
-        return best;
-    }
-
-    /** Changes the pasture of a cell; its plant is the same matter, now of the other kind. */
-    private void take(int cell, int kind) {
-        int mass = plant[cell];
-        setPlant(cell, 0);
-        species[cell] = (byte) kind;
-        setPlant(cell, mass);
-    }
-
-    /** Soil seeps towards the poorer of two cells, and plants of a kind even out by their roots. */
+    /** Soil seeps towards the poorer of two cells. */
     private void spread(int a, int b) {
         int flow = (soil[a] - soil[b]) / 4;
         soil[a] -= flow;
         soil[b] += flow;
-        if (species[a] == species[b] && plant[a] > 0 && plant[b] > 0) {
-            int runner = (plant[a] - plant[b]) / 8;
-            setPlant(a, plant[a] - runner);
-            setPlant(b, plant[b] + runner);
-        }
     }
 
     // ---- Moving matter ----------------------------------------------------------------------
+
+    /** Changes the seeds of a kind in a cell; each is SEED units of matter. */
+    private void addSeeds(int cell, int kind, int count) {
+        seeds[kind][cell] += count;
+        seedSmell[kind][block(cell)] += count * SEED;
+    }
 
     private void setPlant(int cell, int mass) {
         smell[species[cell]][block(cell)] += mass - plant[cell];
@@ -280,10 +310,17 @@ final class World {
         soil[cell] += amount;
     }
 
-    /** Takes a bite of the plant of a cell. Eaten whole it is dead: only seeds from around can bring it back. */
+    /** Takes a bite of the plant of a cell. Eaten whole it is dead, and the place is for the seeds there are. */
     int graze(int cell, int bite) {
         int taken = Math.min(bite, plant[cell]);
         setPlant(cell, plant[cell] - taken);
+        return taken;
+    }
+
+    /** Takes seeds of a kind, and says how many. */
+    int takeSeeds(int cell, int kind, int bite) {
+        int taken = Math.min(bite, seeds[kind][cell]);
+        addSeeds(cell, kind, -taken);
         return taken;
     }
 
@@ -312,7 +349,20 @@ final class World {
         return plant[cell];
     }
 
-    /** The pasture of a cell, as the ordinal of its food. */
+    /** Whether the plant of a cell is drying up. */
+    boolean isOld(int cell) {
+        return life[cell] <= 0;
+    }
+
+    int getSeeds(int cell, int kind) {
+        return seeds[kind][cell];
+    }
+
+    private int countSeeds(int cell) {
+        return seeds[0][cell] + seeds[1][cell] + seeds[2][cell];
+    }
+
+    /** What the plant of a cell is, or was if there is none, as the ordinal of its food. */
     int getSpecies(int cell) {
         return species[cell];
     }
@@ -321,27 +371,34 @@ final class World {
         return meat[cell];
     }
 
-    /** How strongly a place smells of a food, from 0 to 1. */
-    float getSmell(int food, float x, float y) {
+    /** How strongly a place smells of a food, from 0 to 1, with its seeds or without. */
+    float getSmell(int food, float x, float y, boolean withSeeds) {
         int blockX = Math.floorMod((int) Math.floor(x), width) / BLOCK;
         int blockY = Math.floorMod((int) Math.floor(y), height) / BLOCK;
         float full = BLOCK * BLOCK * PLANT_MAX * (food == Food.MEAT.ordinal() ? 0.25f : 1);
-        return Math.min(1, smell[food][blockY * blocks + blockX] / full);
+        int block = blockY * blocks + blockX;
+        int all = smell[food][block] + (withSeeds ? seedSmell[food][block] : 0);
+        return Math.min(1, all / full);
     }
 
-    /** The pasture with the most cells. */
+    /** The plant with the most seeds. */
     Food getWidest() {
-        int[] cells = new int[Food.PLANTS];
-        for (byte kind : species) {
-            cells[kind]++;
-        }
         int best = 0;
-        for (int kind = 1; kind < cells.length; kind++) {
-            if (cells[kind] > cells[best]) {
+        for (int kind = 1; kind < Food.PLANTS; kind++) {
+            if (getSeedMatter(kind) > getSeedMatter(best)) {
                 best = kind;
             }
         }
         return Food.ALL[best];
+    }
+
+    private long getSeedMatter(int kind) {
+        return Arrays.stream(seedSmell[kind]).asLongStream().sum();
+    }
+
+    /** All the matter in seeds. */
+    long getTotalSeeds() {
+        return getSeedMatter(0) + getSeedMatter(1) + getSeedMatter(2);
     }
 
     /** All the matter of one kind of food in the world. */

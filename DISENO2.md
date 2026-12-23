@@ -10,27 +10,29 @@ acumulan, y se tienen que poder ver.
 
 ## Materia
 
-Todo es la misma materia, en unidades enteras: suelo, plantas, bacterias y carne. Cada regla la
+Todo es la misma materia, en unidades enteras: suelo, semillas, plantas, bacterias y carne. Cada regla la
 mueve de un sitio a otro y ninguna la crea ni la destruye, así que el total es siempre el mismo.
 
-- La planta crece tomando suelo. Comida entera, muere: solo vuelve si la siembra una vecina o despierta una semilla.
+- La planta crece tomando suelo, y se lo devuelve al secarse. Las semillas también son materia.
 - Vivir y moverse gasta reserva, que vuelve al suelo. Lo que no se digiere también.
 - Un muerto deja su cuerpo y su reserva como carne, que se pudre y vuelve al suelo.
 
-## Suelo y zonas
+## Suelo, semillas y plantas
 
-- 400 x 400 celdas en un toro, repartidas entre tres pastos. Todo crece poco a poco y desde lo que hay vivo.
-- La hierba crece según su masa, la fertilidad de su celda (fija e irregular) y el suelo, y se frena cuanta
-  más hierba haya alrededor: con 600 por celda de media ya no crece. Por eso el borde de un prado, con
-  sitio libre, avanza más deprisa que su centro.
-- La hierba con 200 o más siembra a una o dos celdas. La semilla prende en suelo pelado, o donde el pasto
-  ajeno está arrasado (40 o menos), si el suyo es el que más hierba viva tiene en las 20 x 20 celdas de
-  alrededor. Así las zonas avanzan como frentes y la que tiene demasiadas bacterias encima pierde terreno.
-- La carne es abono. La semilla que cae sobre ella se la come y arranca ya crecida (hasta 160 más), así que
-  puede sembrar enseguida: sobre una mortandad, el frente corre. La hierba con carne encima crece hasta
-  cuatro veces más deprisa.
-- En el suelo pelado duermen semillas de su zona. Despierta una de cada 600 veces que se mira la celda (una
-  mirada cada 25 ticks), y una de cada 100 de ellas es de otro pasto, traída por el viento.
+400 x 400 celdas en un toro. Cada una guarda suelo, carne, como mucho una planta y hasta 12 semillas de cualquier
+pasto. No hay zonas: el color del suelo es el de las semillas que tiene. Al empezar se siembran 8 por celda, por
+regiones. Cada celda se visita una vez cada 25 ticks.
+
+- **Semilla**: vale 10 de materia. En cada visita se pudre el 2 %. Si no hay planta, brota una de cada 12 visitas,
+  de cualquiera de las que haya: un sitio con más semillas de otro pasto acaba siendo suyo.
+- **Joven** (hasta 150, el 15 %): brota con 50 y crece según su masa, la fertilidad de la celda, el suelo y la
+  hierba de alrededor. No siembra: comida entera antes de madurar, no deja nada.
+- **Madura**: sigue creciendo y, una de cada tres visitas, deja una semilla a una o dos celdas.
+- **Vieja**: pasados entre 1300 y 2700 ticks deja de sembrar y crecer, se vuelve pajiza y pierde el 12 % por
+  visita, que vuelve al suelo, hasta morir.
+- **Carne**: es abono. La hierba crece hasta cuatro veces más deprisa, brota cuatro veces antes y nace más grande.
+- **Viento**: a una celda sin planta ni semillas le trae una de cualquier pasto cada 30000 visitas, para que
+  ninguno se pierda del todo. De ahí salen islas que crecen poco a poco.
 
 ## Genoma: cadenas de genes
 
@@ -71,6 +73,7 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 - Lo que no se huele no se come. Sin genes de olfato se huele la hierba desde el 15 % de lo que cabe, y cada gen
   baja ese límite a la mitad: con dos o más apuran una zona. A cambio, cada uno quita un 30 % del bocado a los
   tallos crecidos (600 o más; por debajo de 200, nada). Conviven las que siegan y las que apuran, y se turnan.
+  Con dos o más encuentran también las semillas y se las comen: donde pasan no rebrota nada.
 - Una carnívora gasta en reposo 4 por tick y una herbívora 10: entre presa y presa pasa mucho tiempo.
 - Un ataque arranca reserva: dos tercios los traga quien ataca y el resto cae al suelo como carne, para
   quien llegue antes. Solo atacan las carnívoras, y solo a herbívoras.
@@ -90,9 +93,9 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 
 `Headless <semilla> <ticks> neutral` corre un mundo donde los genes se heredan y mutan pero no hacen
 nada. Es la vara de medir: lo que pase igual en él no es selección. `measure.ps1` compara los dos.
-Tras 8000 ticks los mundos con selección tienen de 26 a 32 genes por bacteria y los neutros unos 16. De olfato, 0,8
-a 1,8 por herbívoro contra 0,2 a 0,6. La defensa sigue a la caza: unos 2 donde se caza mucho, 0,1 donde los
-cazadores acaban de llegar y 0,4 en los neutros.
+Tras 8000 ticks los mundos con selección tienen de 23 a 32 genes por bacteria y los neutros unos 16. La defensa
+sigue a la caza: 2,2 por herbívoro donde se caza mucho y menos de 0,1 donde aún no (0,4 a 0,6 en los neutros). El
+olfato sube y baja con la hierba que haya.
 
 ## Ficheros
 

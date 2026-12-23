@@ -25,6 +25,8 @@ final class Simulation {
     /** What EAT takes from each of the nine cells around, for who eats nothing else. */
     private static final int GRAZE_BITE = 90;
     private static final int MEAT_BITE = 160;
+    /** Seeds in each of those bites. */
+    private static final float SEED_BITE = 8;
     /** The part of what is eaten that stays in the body; the rest is manure. */
     private static final float PLANT_KEPT = 0.5f;
     private static final float MEAT_KEPT = 0.75f;
@@ -221,7 +223,8 @@ final class Simulation {
 
     /** Smells a food here and at eight places around, and remembers where it is strongest. */
     private boolean smell(Organism o, int food) {
-        float best = world.getSmell(food, o.x, o.y);
+        boolean seeds = food < Food.PLANTS && o.body.eatsSeeds();
+        float best = world.getSmell(food, o.x, o.y, seeds);
         o.foodX[food] = o.x;
         o.foodY[food] = o.y;
         for (int i = 0; i < 8; i++) {
@@ -229,7 +232,7 @@ final class Simulation {
             float angle = o.heading + (i + 1) / 2 * QUARTER * (i % 2 == 0 ? 1 : -1);
             float x = o.x + NOSE * (float) Math.cos(angle);
             float y = o.y + NOSE * (float) Math.sin(angle);
-            float scent = world.getSmell(food, x, y);
+            float scent = world.getSmell(food, x, y, seeds);
             if (scent > best) {
                 best = scent;
                 o.foodX[food] = x;
@@ -336,6 +339,14 @@ final class Simulation {
             int kept = dice.round(PLANT_KEPT * grass + MEAT_KEPT * flesh);
             o.reserve += kept;
             world.addSoil(cell, grass + flesh - kept);
+            for (int kind = 0; o.body.eatsSeeds() && kind < Food.PLANTS; kind++) {
+                bite = Math.min((Organism.RESERVE_MAX - o.reserve) / World.SEED,
+                        dice.round(SEED_BITE * o.body.getDigestion(kind)));
+                int seeds = World.SEED * world.takeSeeds(cell, kind, bite);
+                kept = dice.round(PLANT_KEPT * seeds);
+                o.reserve += kept;
+                world.addSoil(cell, seeds - kept);
+            }
         }
     }
 
@@ -461,7 +472,7 @@ final class Simulation {
 
     /** Everything there is. It never changes. */
     long getMatter() {
-        long total = world.getTotalSoil() + getLivingMatter();
+        long total = world.getTotalSoil() + world.getTotalSeeds() + getLivingMatter();
         for (Food food : Food.ALL) {
             total += world.getTotal(food);
         }

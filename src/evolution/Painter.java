@@ -19,9 +19,12 @@ final class Painter {
         }
     }
 
-    /** The ground of each zone, hardly a hint of its colour, and its plants, far brighter. */
-    private static final int[] ZONE = { 0x110E08, 0x09110B, 0x090D16 };
+    /** Bare ground, and what the seeds of each plant tint it with: hardly a hint, for the plants to stand out. */
+    private static final int BARE = 0x08080A;
+    private static final int[] SOWN = { 0x1B1509, 0x0B1B0F, 0x0C1426 };
     private static final int[] PASTURE = { 0xA88420, 0x2F9440, 0x2F62C4 };
+    /** Old plants turn to straw. */
+    private static final int STRAW = 0x6A5A48;
     private static final int CARRION = 0x8A2A34;
     private static final float RADIUS = 1.15f;
     /** Genes of ADVANCE it takes to grow a flagellum; the ancestor has fewer. */
@@ -84,8 +87,15 @@ final class Painter {
         }
         IntStream.range(0, world.height).parallel().forEach(y -> {
             for (int cell = y * world.width; cell < (y + 1) * world.width; cell++) {
-                int zone = world.getSpecies(cell);
-                int color = mix(ZONE[zone], PASTURE[zone], LUSH[world.getPlant(cell)]);
+                int color = BARE;
+                for (int kind = 0; kind < Food.PLANTS; kind++) {
+                    color = mix(color, SOWN[kind], Math.min(256, 50 * world.getSeeds(cell, kind)));
+                }
+                int mass = world.getPlant(cell);
+                if (mass > 0) {
+                    int leaf = PASTURE[world.getSpecies(cell)];
+                    color = mix(color, world.isOld(cell) ? mix(leaf, STRAW, 160) : leaf, LUSH[mass]);
+                }
                 ground[cell] = mix(color, CARRION, Math.min(200, world.getMeat(cell)));
             }
         });

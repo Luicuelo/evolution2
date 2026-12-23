@@ -58,21 +58,22 @@ final class Dashboard extends Canvas {
         for (int i = 0; i < Food.PLANTS; i++) {
             plants += simulation.world.getTotal(Food.ALL[i]);
         }
+        double seeds = simulation.world.getTotalSeeds();
         double meat = simulation.world.getTotal(Food.MEAT);
         double living = simulation.getLivingMatter();
-        double total = soil + plants + meat + living;
-        double[] parts = { soil, plants, living, meat };
-        String[] names = { "soil", "plants", "living", "dead" };
-        int[] colors = { 0x6B5848, 0x4F9E58, 0xE6E8EE, 0xA8323E };
+        double total = soil + seeds + plants + meat + living;
+        double[] parts = { soil, seeds, plants, living, meat };
+        String[] names = { "soil", "seeds", "plants", "living", "dead" };
+        int[] colors = { 0x6B5848, 0xB08D57, 0x4F9E58, 0xE6E8EE, 0xA8323E };
         double x = 0;
         for (int i = 0; i < parts.length; i++) {
             double share = parts[i] / total;
             pen.setFill(Theme.color(colors[i]));
             pen.fillRect(x, y, share * WIDTH, 8);
             x += share * WIDTH;
-            double column = i * WIDTH / 4.0;
+            double column = i * WIDTH / 5.0;
             pen.fillOval(column, y + 17, 7, 7);
-            Theme.write(pen, String.format(Locale.ROOT, "%s %.1f%%", names[i], 100 * share), column + 11, y + 25,
+            Theme.write(pen, String.format(Locale.ROOT, "%s %.0f%%", names[i], 100 * share), column + 11, y + 25,
                     Theme.SMALL, Theme.SOFT);
         }
     }

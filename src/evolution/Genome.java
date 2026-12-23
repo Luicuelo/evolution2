@@ -13,6 +13,8 @@ final class Genome {
     static final int LONGEST = 30;
     /** The part of meat in the diet from which a bacterium is a carnivore. */
     static final float CARNIVORE = 0.5f;
+    /** Genes of smell it takes to find seeds. */
+    static final int SEED_EATER = 2;
     private static final String LETTERS = "YGBM";
 
     /** Chances per gene and birth: of being lost, of being doubled and of being drawn anew. */
@@ -196,6 +198,11 @@ final class Genome {
     /** Genes that smell the last leaves. They are for plants, so in a carnivore they are silent. */
     int getSmell() {
         return isCarnivore() ? 0 : count(Action.SMELL);
+    }
+
+    /** Whether its smell is so fine that it finds the seeds in the ground, and eats them. */
+    boolean eatsSeeds() {
+        return getSmell() >= SEED_EATER;
     }
 
     /** Genes in all the chains but that of the foods. */

@@ -19,7 +19,7 @@ final class Checks {
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
                 Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::births,
-                Checks::torus, Checks::zones, Checks::meadows, Checks::manure).parallelStream().forEach(Runnable::run);
+                Checks::torus, Checks::zones, Checks::meadows, Checks::plants, Checks::manure).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -218,27 +218,117 @@ final class Checks {
         }
     }
 
-    /** Ground eaten bare greens again little by little, and never in one go. */
+    /** Ground eaten bare greens again little by little from its seeds; without them, far later and from outside. */
     private static void meadows() {
+        long[] back = new long[2];
+        for (int sterile = 0; sterile < 2; sterile++) {
+            Simulation world = empty(13);
+            World ground = world.world;
+            clear(ground);
+            if (sterile == 1) {
+                clearSeeds(ground, 170, 60);
+            }
+            long[] grown = new long[4];
+            long fastest = 0;
+            long before = plants(ground);
+            for (int t = 1; t <= 1200; t++) {
+                world.tick();
+                long now = plants(ground);
+                fastest = Math.max(fastest, now - before);
+                before = now;
+                if (t % 300 == 0) {
+                    grown[t / 300 - 1] = now;
+                }
+            }
+            back[sterile] = grown[2];
+            if (sterile == 0) {
+                check("a meadow grows back little by little (" + Arrays.toString(grown) + ")",
+                        grown[0] > 0 && grown[1] > grown[0] && fastest < grown[3] / 50);
+            }
+        }
+        check("and far later if its seeds are gone (" + back[1] + " against " + back[0] + ")", 3 * back[1] < back[0]);
+    }
+
+    private static void clearSeeds(World ground, int from, int side) {
+        for (int i = 0; i < side * side; i++) {
+            int cell = ground.cell(from + i % side, from + i / side);
+            for (int kind = 0; kind < Food.PLANTS; kind++) {
+                ground.addSoil(cell, World.SEED * ground.takeSeeds(cell, kind, World.SEEDS_MAX));
+            }
+        }
+    }
+
+    /** A plant grows, leaves seeds once grown up, dries and dies. */
+    private static void plants() {
         Simulation world = empty(13);
         World ground = world.world;
         clear(ground);
-        long full = plants(ground);
-        long[] grown = new long[4];
-        long fastest = 0;
-        long before = full;
-        for (int t = 1; t <= 800; t++) {
+        int[] top = new int[3600];
+        int[] before = new int[3600];
+        boolean[] old = new boolean[3600];
+        boolean grew = false;
+        int dead = 0;
+        double peak = 0;
+        for (int t = 0; t < 4500; t++) {
             world.tick();
-            long now = plants(ground);
-            fastest = Math.max(fastest, now - before);
-            before = now;
-            if (t % 200 == 0) {
-                grown[t / 200 - 1] = now - full;
+            for (int i = 0; i < 3600; i++) {
+                int cell = ground.cell(170 + i % 60, 170 + i / 60);
+                int now = ground.getPlant(cell);
+                grew |= old[i] && now > before[i] && before[i] > 0;
+                if (now == 0 && before[i] > 0) {
+                    dead++;
+                    peak += top[i];
+                    top[i] = 0;
+                }
+                top[i] = Math.max(top[i], now);
+                before[i] = now;
+                old[i] = now > 0 && ground.isOld(cell);
             }
         }
-        check("a meadow grows back little by little (" + Arrays.toString(grown) + ")",
-                grown[0] > 0 && grown[1] > grown[0] && grown[3] > 3 * grown[0]);
-        check("and never all of a sudden", fastest < grown[3] / 100);
+        check(String.format("plants grow, dry and die by themselves (%d, that got to %.0f)", dead, peak / dead),
+                dead > 1000 && peak / dead > World.MATURE);
+        check("and never grow again once old", !grew);
+
+        // Seeds in a hundred places of a desert, far from each other.
+        world = empty(13);
+        ground = world.world;
+        for (int cell = 0; cell < ground.width * ground.height; cell++) {
+            ground.addSoil(cell, ground.graze(cell, World.PLANT_MAX));
+            boolean home = cell % ground.width % 40 == 20 && cell / ground.width % 40 == 20;
+            for (int kind = 0; !home && kind < Food.PLANTS; kind++) {
+                ground.addSoil(cell, World.SEED * ground.takeSeeds(cell, kind, World.SEEDS_MAX));
+            }
+        }
+        int[] highest = new int[100];
+        boolean[] sown = new boolean[100];
+        int early = 0;
+        for (int t = 0; t < 1500; t++) {
+            world.tick();
+            for (int i = 0; i < 100; i++) {
+                int x = 20 + i % 10 * 40;
+                int y = 20 + i / 10 * 40;
+                highest[i] = Math.max(highest[i], ground.getPlant(ground.cell(x, y)));
+                for (int j = 0; j < 25 && !sown[i]; j++) {
+                    int cell = ground.cell(x - 2 + j % 5, y - 2 + j / 5);
+                    if (j != 12 && most(ground, cell) > 0) {
+                        sown[i] = true;
+                        early += highest[i] < World.MATURE - World.SEED ? 1 : 0;
+                    }
+                }
+            }
+        }
+        int mothers = 0;
+        for (boolean one : sown) {
+            mothers += one ? 1 : 0;
+        }
+        // The wind may have brought some of the early ones.
+        check("plants leave seeds, but not before they are grown up (" + mothers + ", " + early + " early)",
+                mothers > 40 && early <= 5);
+    }
+
+    /** How many seeds there are of the most common kind of a cell. */
+    private static int most(World ground, int cell) {
+        return Math.max(ground.getSeeds(cell, 0), Math.max(ground.getSeeds(cell, 1), ground.getSeeds(cell, 2)));
     }
 
     /** All the plant of the square that meadows() clears. */
@@ -252,14 +342,15 @@ final class Checks {
         return total;
     }
 
-    /** With nobody eating, zones keep still; the one that is eaten bare loses ground to the others. */
+    /** With nobody eating, each keeps its ground; the one that is eaten bare loses it to the seeds of the others. */
     private static void zones() {
         for (int eaten = 0; eaten < 2; eaten++) {
             Simulation world = empty(11);
             World ground = world.world;
             long matter = world.getMatter();
             int before = count(ground, 0);
-            for (int t = 0; t < 1500; t++) {
+            int others = count(ground, 1) + count(ground, 2);
+            for (int t = 0; t < 2000; t++) {
                 world.tick();
                 for (int cell = 0; eaten == 1 && t % 10 == 0 && cell < ground.width * ground.height; cell++) {
                     if (ground.getSpecies(cell) == 0) {
@@ -269,19 +360,22 @@ final class Checks {
             }
             int after = count(ground, 0);
             if (eaten == 0) {
-                check("with nobody eating, the zones keep still", before == after);
+                check("with nobody eating, the zones hardly move (from " + before + " to " + after + " cells)",
+                        Math.abs(after - before) < 0.1 * before);
             } else {
-                check("a zone eaten bare loses ground to its neighbours (from " + before + " to " + after + " cells)",
-                        after < 0.8 * before);
+                check("a zone eaten bare runs out of seeds (from " + before + " to " + after + " cells)",
+                        after < 0.6 * before);
+                check("and its neighbours sow it", count(ground, 1) + count(ground, 2) > others);
             }
             check("and no matter is made or lost", world.getMatter() == matter);
         }
     }
 
+    /** Cells where a plant has more seeds than any other. */
     private static int count(World ground, int kind) {
         int cells = 0;
         for (int cell = 0; cell < ground.width * ground.height; cell++) {
-            cells += ground.getSpecies(cell) == kind ? 1 : 0;
+            cells += ground.getSeeds(cell, kind) > 0 && ground.getSeeds(cell, kind) == most(ground, cell) ? 1 : 0;
         }
         return cells;
     }
@@ -303,7 +397,8 @@ final class Checks {
             world = empty(4);
             Organism o = put(world, 1, Genome.read(genomes[i]), 50, 50, 1000);
             world.world.dropMeat(50, 50, 9000);
-            // Without grass, so that only the meat counts.
+            // Without grass or seeds, so that only the meat counts.
+            clearSeeds(world.world, 40, 20);
             for (int j = 0; j < 9; j++) {
                 int near = world.world.cell(50 + j % 3 - 1, 50 + j / 3 - 1);
                 world.world.addSoil(near, world.world.graze(near, 100000));
@@ -390,46 +485,59 @@ final class Checks {
                         && Genome.ancestor(Food.YELLOW).getThrust() < Painter.FLAGELLUM);
     }
 
-    /** Who smells better finds the last leaves, and gets less of the grown stalks. */
+    /** Who smells better finds the last leaves, and the seeds, and gets less of the grown stalks. */
     private static void noses() {
         String[] bodies = { "YYYY yellow:EA", "YYYY body:SM yellow:EA", "YYYY body:SM,SM yellow:EA" };
-        int[] levels = { 60, 100, 700 };
-        int[][] eaten = new int[3][3];
-        for (int level = 0; level < 3; level++) {
+        // Plants left per cell: hardly any, some, all, and none but with seeds.
+        int[] levels = { 50, 100, World.PLANT_MAX, 0 };
+        int[][] left = new int[levels.length][3];
+        for (int level = 0; level < levels.length; level++) {
             for (int i = 0; i < 3; i++) {
                 Simulation world = empty(5);
                 World ground = world.world;
-                int spot = -1;
-                for (int cell = 0; cell < ground.width * ground.height && spot < 0; cell++) {
-                    spot = isYellowAround(ground, cell) ? cell : -1;
+                int spot = 0;
+                while (!isYellow(ground, spot)) {
+                    spot++;
                 }
-                int left = spot % ground.width;
-                int top = spot / ground.width;
-                for (int c = 0; c < 900; c++) {
-                    int cell = ground.cell(left + c % 30, top + c / 30);
-                    ground.addSoil(cell, ground.graze(cell, Math.max(0, ground.getPlant(cell) - levels[level])));
+                int x = spot % ground.width;
+                int y = spot / ground.width;
+                for (int block = 0; block < 64; block++) {
+                    int room = 16 * levels[level];
+                    for (int j = 0; j < 16; j++) {
+                        int cell = ground.cell(x + block % 8 * 4 + j % 4, y + block / 8 * 4 + j / 4);
+                        int kept = Math.min(ground.getPlant(cell), room / (16 - j));
+                        room -= kept;
+                        ground.addSoil(cell, ground.graze(cell, ground.getPlant(cell) - kept));
+                        for (int kind = 0; levels[level] > 0 && kind < Food.PLANTS; kind++) {
+                            ground.addSoil(cell, World.SEED * ground.takeSeeds(cell, kind, World.SEEDS_MAX));
+                        }
+                    }
                 }
-                Organism o = put(world, 1, Genome.read(bodies[i]), left + 15, top + 15, 1000);
+                Organism o = put(world, 1, Genome.read(bodies[i]), x + 16, y + 16, 1000);
+                long matter = world.getMatter();
                 run(world, Simulation.TURN_TICKS);
-                eaten[level][i] = o.reserve;
+                left[level][i] = o.reserve;
+                if (level == 3 && i == 2) {
+                    check("eating seeds neither makes nor loses matter", world.getMatter() == matter);
+                }
             }
         }
-        check("the last leaves are for who can smell them",
-                eaten[0][0] == eaten[0][1] && eaten[0][2] > eaten[0][0] && eaten[1][1] > eaten[1][0]);
-        check("and grown stalks for who cannot", eaten[2][0] > eaten[2][1] && eaten[2][1] > eaten[2][2]);
+        check("the last leaves are for who can smell them " + Arrays.deepToString(left),
+                left[0][0] == left[0][1] && left[0][2] > left[0][0] && left[1][1] > left[1][0]);
+        check("and grown stalks for who cannot", left[2][0] > left[2][1] && left[2][1] > left[2][2]);
+        check("two genes of smell find and eat seeds, one does not", left[3][2] > left[3][1] + 50);
         check("smell is silent in a carnivore", Genome.read("MMMM body:SM").getSmell() == 0);
     }
 
-    /** Whether the 30 cells right and down from one are all yellow and grown. */
-    private static boolean isYellowAround(World ground, int cell) {
+    /** Whether the 32 cells right and down from one are yellow. */
+    private static boolean isYellow(World ground, int cell) {
         int x = cell % ground.width;
         int y = cell / ground.width;
-        for (int i = 0; i < 900; i++) {
-            if (x > ground.width - 30 || y > ground.height - 30) {
-                return false;
-            }
-            int near = ground.cell(x + i % 30, y + i / 30);
-            if (ground.getSpecies(near) != 0 || ground.getPlant(near) < 100) {
+        if (x % World.BLOCK != 0 || y % World.BLOCK != 0 || x > ground.width - 32 || y > ground.height - 32) {
+            return false;
+        }
+        for (int i = 0; i < 1024; i++) {
+            if (ground.getSpecies(ground.cell(x + i % 32, y + i / 32)) != 0) {
                 return false;
             }
         }
@@ -480,6 +588,7 @@ final class Checks {
             long[] food = new long[Food.COUNT];
             for (int cell = 0; cell < ground.width * ground.height; cell++) {
                 int plant = ground.getPlant(cell);
+                sane &= most(ground, cell) >= 0 && most(ground, cell) <= World.SEEDS_MAX;
                 sane &= plant >= 0 && plant <= World.PLANT_MAX && ground.getSoil(cell) >= 0 && ground.getMeat(cell) >= 0;
                 food[ground.getSpecies(cell)] += plant;
                 food[Food.MEAT.ordinal()] += ground.getMeat(cell);
