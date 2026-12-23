@@ -89,7 +89,8 @@ final class Inspector extends Pane {
         y += 12;
         for (Stimulus stimulus : Stimulus.ALL) {
             // The chains of what it feels now are lit; the gene it is obeying, brighter still.
-            boolean silent = !stimulus.isFeltBy(o.genome.isCarnivore());
+            // Spikes and antennae are of no use to a carnivore.
+            boolean silent = stimulus == Stimulus.BODY ? o.genome.isCarnivore() : !stimulus.isFeltBy(o.genome.isCarnivore());
             boolean felt = !o.dead && (o.feels(stimulus) || stimulus == Stimulus.BODY && o.genome.getLength(stimulus) > 0);
             int length = o.genome.getLength(stimulus);
             Theme.write(pen, stimulus.label, 0, y + 12, felt ? Theme.HEAD : Theme.SMALL,
@@ -196,7 +197,7 @@ final class Inspector extends Pane {
         for (Stimulus stimulus : Stimulus.ALL) {
             Theme.write(pen, stimulus.label, 0, y + 15, Theme.SMALL, Theme.SOFT);
             for (int kind = 0; kind < 2; kind++) {
-                pen.setGlobalAlpha(stimulus == Stimulus.BODY || stimulus.isFeltBy(kind == 1) ? 1 : 0.35);
+                pen.setGlobalAlpha((stimulus == Stimulus.BODY ? kind == 0 : stimulus.isFeltBy(kind == 1)) ? 1 : 0.35);
                 stack(pen, genes[kind][stimulus.ordinal()], heads[kind], unit, y + 11 * kind, kind, 0);
                 pen.setGlobalAlpha(1);
             }

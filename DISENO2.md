@@ -95,9 +95,11 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 
 ## Lo que se ve en el cuerpo
 
-- Flagelo: solo con 7 o más genes de avance en cadenas que pueda sentir, y más largo cuantos más tenga. La
-  antepasada tiene 6 y nace sin él. Es solo dibujo: la velocidad la dan las órdenes de avanzar.
-- Pinchos en el borde: genes de defensa, más largos cuantos más tenga.
+- Flagelo: solo con 12 o más genes de avance en cadenas que pueda sentir, y más largo cuantos más tenga. La antepasada
+  tiene 6. Con él vivir y avanzar cuestan un 20 % menos y se aprovecha un 20 % menos de cada comida: sirve para cruzar
+  el vacío, no para quedarse a pastar. En cuatro semillas lo lleva de un 42 a un 80 % de las herbívoras, y sin selección
+  un 1 % como mucho; con el umbral en 7 lo tenían casi todas sin que les costase nada.
+- Pinchos en el borde: genes de defensa, más largos cuantos más tenga. Mudos en una carnívora: nadie la muerde.
 - Dos antenas: herbívora con genes de olfato, más largas cuantos más tenga. En una carnívora están mudos.
 - Color de una herbívora: el de su planta. Si come de dos, uno intermedio: lima (amarillo y verde), cian (verde y azul)
   o malva (amarillo y azul). Blanco solo si come de las tres casi por igual.

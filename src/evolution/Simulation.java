@@ -70,6 +70,10 @@ final class Simulation {
     private static final float SPIKE_LIVING = 3;
     private static final int SPIKE_MOVING = 5;
 
+    /** What living and moving cost with a flagellum, and what stays of a meal: it goes far, and eats worse. */
+    private static final float FLAGELLUM_COST = 0.8f;
+    private static final float FLAGELLUM_KEPT = 0.8f;
+
     private static final int BUCKET = 8;
 
     final World world;
@@ -218,11 +222,15 @@ final class Simulation {
         o.speed *= GLIDE;
         float age = (tick - o.born) / OLD_AGE;
         int basal = o.body.isCarnivore() ? CARNIVORE_BASAL : BASAL;
-        burn(o, dice.round((basal + SPIKE_LIVING * o.body.getDefence()) * (1 + age * age)));
+        burn(o, dice.round((basal + SPIKE_LIVING * o.body.getDefence()) * (1 + age * age) * getThrift(o)));
         if (o.reserve <= 0) {
             starved++;
             die(o);
         }
+    }
+
+    private static float getThrift(Organism o) {
+        return o.body.hasFlagellum() ? FLAGELLUM_COST : 1;
     }
 
     /** Spends reserve, which goes back to the ground. */
@@ -337,7 +345,8 @@ final class Simulation {
         if (action == Action.EAT && !hasBite(o)) {
             return;
         }
-        burn(o, action.cost + (action == Action.ADVANCE ? SPIKE_MOVING * o.body.getDefence() : 0));
+        burn(o, action != Action.ADVANCE ? action.cost
+                : dice.round((action.cost + SPIKE_MOVING * o.body.getDefence()) * getThrift(o)));
         if (o.reserve <= 0) {
             return;
         }
@@ -398,6 +407,7 @@ final class Simulation {
 
     /** Takes from each of the cells in reach as much of each food as its diet is made for. */
     private void eat(Organism o) {
+        float share = o.body.hasFlagellum() ? FLAGELLUM_KEPT : 1;
         for (int i = 0; i < MOUTH * MOUTH; i++) {
             int cell = world.cell((int) o.x + i % MOUTH - MOUTH / 2, (int) o.y + i / MOUTH - MOUTH / 2);
             int room = Organism.RESERVE_MAX - o.reserve;
@@ -408,14 +418,14 @@ final class Simulation {
             int grass = world.graze(cell, Math.min(room, bite));
             bite = Math.round(MEAT_BITE * o.body.getDigestion(Food.MEAT.ordinal()));
             int flesh = world.takeMeat(cell, Math.min(room - grass, bite));
-            int kept = dice.round(PLANT_KEPT * grass + MEAT_KEPT * flesh);
+            int kept = dice.round(share * (PLANT_KEPT * grass + MEAT_KEPT * flesh));
             o.reserve += kept;
             world.addSoil(cell, grass + flesh - kept);
             for (int kind = 0; o.body.eatsSeeds() && kind < Food.PLANTS; kind++) {
                 bite = Math.min((Organism.RESERVE_MAX - o.reserve) / World.SEED,
                         dice.round(SEED_BITE * o.body.getDigestion(kind)));
                 int seeds = World.SEED * world.takeSeeds(cell, kind, bite);
-                kept = dice.round(PLANT_KEPT * seeds);
+                kept = dice.round(share * PLANT_KEPT * seeds);
                 o.reserve += kept;
                 world.addSoil(cell, seeds - kept);
             }
@@ -439,7 +449,8 @@ final class Simulation {
         int defence = victim.body.getDefence();
         float damage = DAMAGE * o.body.getMeat() * (0.5f + dice.unit()) / (1 << defence);
         int wound = Math.min(victim.reserve, Math.round(damage));
-        int swallowed = Math.min(2 * wound / 3, Organism.RESERVE_MAX - o.reserve);
+        float share = o.body.hasFlagellum() ? FLAGELLUM_KEPT : 1;
+        int swallowed = Math.min(Math.round(share * 2 * wound / 3), Organism.RESERVE_MAX - o.reserve);
         victim.reserve -= wound;
         o.reserve += swallowed;
         world.dropMeat(victim.x, victim.y, wound - swallowed);

@@ -19,7 +19,7 @@ final class Checks {
 
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
-                Checks::kinds, Checks::senses, Checks::turns, Checks::searches, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::islands, Checks::wind, Checks::colors, Checks::traits, Checks::refuges, Checks::births,
+                Checks::kinds, Checks::senses, Checks::turns, Checks::searches, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::islands, Checks::wind, Checks::colors, Checks::traits, Checks::flagella, Checks::refuges, Checks::births,
                 Checks::torus, Checks::zones, Checks::meadows, Checks::plants, Checks::manure).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -666,17 +666,50 @@ final class Checks {
     /** Everybody is of one of the three first traits, and of the others if it shows. */
     private static void traits() {
         Simulation world = empty(5);
-        String[] lives = { "YYYY", "YYYY body:SM,DF", "MMMM prey:AT,AT,AT,AT body:SM", "MMMM prey:AT", "YYYY nothing:AD,AD,AD,AD,AD,AD,AD",
-                "MMMM yellow:AD,AD,AD,AD,AD,AD,AD" };
+        String[] lives = { "YYYY", "YYYY body:SM,DF", "MMMM prey:AT,AT,AT,AT body:SM", "MMMM prey:AT", "YYYY nothing:" + "AD,".repeat(11) + "AD",
+                "MMMM yellow:" + "AD,".repeat(11) + "AD", "MMMM body:DF,DF" };
         for (int i = 0; i < lives.length; i++) {
             put(world, i + 1, Genome.read(lives[i]), 100 + 20 * i, 100, 2000);
         }
         check("each way of life is counted, but not by silent genes " + Arrays.toString(Trait.count(world)),
-                Arrays.equals(Trait.count(world), new int[] { 3, 2, 1, 1, 1, 1 }));
+                Arrays.equals(Trait.count(world), new int[] { 3, 3, 1, 1, 1, 1 }));
         long some = world.getOrganisms().stream()
                 .filter(o -> Trait.isInAny(EnumSet.of(Trait.HUNTER, Trait.SMELLER), o.genome)).count();
         check("with several chosen, whoever is in any of them counts once", some == 2
                 && !Trait.isInAny(EnumSet.noneOf(Trait.class), GRAZER));
+    }
+
+    /** A flagellum makes living and moving cheaper, and meals poorer. */
+    private static void flagella() {
+        int[] idle = new int[2];
+        int[] fed = new int[2];
+        for (int i = 0; i < 2; i++) {
+            // Eleven genes of ADVANCE or twelve, but only two are ever obeyed.
+            String body = " hunter:" + "AD,".repeat(8 + i) + "AD";
+            Simulation world = empty(5);
+            Organism o = put(world, 1, Genome.read("YYYY alone:AD,AD nothing:TL" + body.replace("hunter:", "green:")), 100, 100, 3000);
+            bare(world.world, 60, 80);
+            run(world, 36);
+            idle[i] = o.reserve;
+            world = empty(5);
+            bare(world.world, 60, 80);
+            o = put(world, 1, Genome.read("MMMM meat:EA alone:AD,AD" + body.replace("hunter:", "prey:")), 100, 100, 500);
+            world.world.dropMeat(100, 100, 2700);
+            run(world, Simulation.TURN_TICKS);
+            fed[i] = o.reserve;
+        }
+        check("a flagellum makes living and moving cheaper (" + idle[1] + " left against " + idle[0] + ")", idle[1] > idle[0] + 50);
+        check("and meals poorer (" + fed[1] + " against " + fed[0] + ")", fed[1] < fed[0] - 100);
+        check("spikes are silent in a carnivore", Genome.read("MMMM body:DF,DF").getDefence() == 0);
+    }
+
+    /** Takes all there is to eat from a square. */
+    private static void bare(World ground, int from, int side) {
+        for (int i = 0; i < side * side; i++) {
+            int cell = ground.cell(from + i % side, from + i / side);
+            ground.addSoil(cell, ground.graze(cell, World.PLANT_MAX));
+            clearSeeds(ground, cell);
+        }
     }
 
     /** The colour tells the diet, and who hunts from who waits. */

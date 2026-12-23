@@ -16,7 +16,7 @@ final class Genome {
     /** Genes of smell it takes to find seeds. */
     static final int SEED_EATER = 2;
     /** Genes of ADVANCE it takes to grow a flagellum; the ancestor has fewer. */
-    static final int FLAGELLUM = 7;
+    static final int FLAGELLUM = 12;
     /** Genes of attack that make a carnivore a killer from head to tail. */
     private static final int KILLER = 4;
     private static final String LETTERS = "YGBM";
@@ -198,9 +198,9 @@ final class Genome {
         return thrust >= FLAGELLUM;
     }
 
-    /** Genes that cover the body with spikes. */
+    /** Genes that cover the body with spikes. Nobody bites a carnivore, so in it they are silent. */
     int getDefence() {
-        return count(Action.DEFENCE);
+        return isCarnivore() ? 0 : count(Action.DEFENCE);
     }
 
     /** Genes that smell the last leaves. They are for plants, so in a carnivore they are silent. */
