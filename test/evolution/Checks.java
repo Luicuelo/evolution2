@@ -18,7 +18,7 @@ final class Checks {
 
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
-                Checks::kinds, Checks::senses, Checks::turns, Checks::searches, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::births,
+                Checks::kinds, Checks::senses, Checks::turns, Checks::searches, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::islands, Checks::births,
                 Checks::torus, Checks::zones, Checks::meadows, Checks::plants, Checks::manure).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -567,6 +567,42 @@ final class Checks {
         check("and grown stalks for who cannot", left[2][0] > left[2][1] && left[2][1] > left[2][2]);
         check("two genes of smell find and eat seeds, one does not", left[3][2] > left[3][1] + 20);
         check("smell is silent in a carnivore", Genome.read("MMMM body:SM").getSmell() == 0);
+    }
+
+    /** An island of grass a dozen cells away in a desert: only antennae tell of it. */
+    private static void islands() {
+        double[] left = new double[2];
+        String[] bodies = { "", " body:SM,SM" };
+        for (int i = 0; i < 2; i++) {
+            Simulation world = empty(5);
+            World ground = world.world;
+            int spot = 0;
+            while (!isYellow(ground, spot)) {
+                spot++;
+            }
+            int x = spot % ground.width + 16;
+            int y = spot / ground.width + 16;
+            for (int cell = 0; cell < ground.width * ground.height; cell++) {
+                float dx = ground.deltaX(x, cell % ground.width);
+                float dy = ground.deltaY(y, cell / ground.width);
+                if (dx * dx + dy * dy > 64) {
+                    ground.addSoil(cell, ground.graze(cell, World.PLANT_MAX));
+                    clearSeeds(ground, cell);
+                }
+            }
+            Organism o = put(world, 1, Genome.read("YYYY" + bodies[i] + " yellow:TT,AD,AD,AD"),
+                    ground.wrapX(x - 20), y, 2500);
+            run(world, 96);
+            left[i] = Math.hypot(ground.deltaX(o.x, x), ground.deltaY(o.y, y));
+        }
+        check(String.format("antennae find an island from afar (it ends %.0f cells away, %.0f without)", left[1], left[0]),
+                left[1] < 10 && left[0] > 15);
+    }
+
+    private static void clearSeeds(World ground, int cell) {
+        for (int kind = 0; kind < Food.PLANTS; kind++) {
+            ground.addSoil(cell, World.SEED * ground.takeSeeds(cell, kind, World.SEEDS_MAX));
+        }
     }
 
     /** Whether the 32 cells right and down from one are yellow. */

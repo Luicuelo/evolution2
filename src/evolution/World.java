@@ -17,6 +17,8 @@ final class World {
     private static final int START_SOIL = 470;
     private static final int START_SEEDS = 3;
     private static final int START_PLANT = 300;
+    /** About how many patches of each plant are sown across the world: the more, the smaller. */
+    private static final int PATCHES = 10;
     private static final int WARM_UP = 80;
     private static final float GROWTH = 0.4f;
     /** Soil at which a plant grows at half its best. */
@@ -90,7 +92,7 @@ final class World {
         // What is sown in each cell to start with: the plant with the highest of three smooth maps.
         float[][] climate = new float[Food.PLANTS][];
         for (int i = 0; i < climate.length; i++) {
-            climate[i] = noise(dice, 4);
+            climate[i] = noise(dice, PATCHES);
         }
         fertility = noise(dice, 25);
         for (int cell = 0; cell < size; cell++) {

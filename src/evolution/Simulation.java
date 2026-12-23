@@ -43,6 +43,8 @@ final class Simulation {
     /** How far bacteria are seen, and how far food is smelled. */
     static final float SIGHT = 11;
     private static final float NOSE = 7;
+    /** Each gene of smell reaches as far again, up to this many. */
+    private static final int MAX_RINGS = 3;
     /** How strong a food must smell to be felt. What is not felt is not eaten: grass is grazed down to this. */
     private static final float PLANT_SCENT = 0.08f;
     /** Each gene of smell halves that for plants, and takes this part off the bites of fully grown ones. */
@@ -226,17 +228,19 @@ final class Simulation {
         }
     }
 
-    /** Smells a food here and at eight places around, and remembers where it is strongest. */
+    /** Smells a food here and at eight places around, or more and farther with antennae; it keeps the strongest. */
     private boolean smell(Organism o, int food) {
         boolean seeds = food < Food.PLANTS && o.body.eatsSeeds();
         float best = world.getSmell(food, o.x, o.y, seeds);
         o.foodX[food] = o.x;
         o.foodY[food] = o.y;
-        for (int i = 0; i < 8; i++) {
-            // Straight ahead first, and then to both sides: on a tie, the least turn.
-            float angle = o.heading + (i + 1) / 2 * QUARTER * (i % 2 == 0 ? 1 : -1);
-            float x = o.x + NOSE * (float) Math.cos(angle);
-            float y = o.y + NOSE * (float) Math.sin(angle);
+        int rings = food < Food.PLANTS ? 1 + Math.min(MAX_RINGS, o.body.getSmell()) : 1;
+        for (int i = 0; i < 8 * rings; i++) {
+            // Straight ahead first, and then to both sides: on a tie, the least turn. The nearest places come first.
+            float angle = o.heading + (i % 8 + 1) / 2 * QUARTER * (i % 2 == 0 ? 1 : -1);
+            float away = NOSE * (1 + i / 8);
+            float x = o.x + away * (float) Math.cos(angle);
+            float y = o.y + away * (float) Math.sin(angle);
             float scent = world.getSmell(food, x, y, seeds);
             if (scent > best) {
                 best = scent;
@@ -288,6 +292,9 @@ final class Simulation {
         if (action == Action.ATTACK && !isInReach(o, o.stranger)) {
             return;
         }
+        if (action == Action.EAT && !hasBite(o)) {
+            return;
+        }
         burn(o, action.cost + (action == Action.ADVANCE ? SPIKE_MOVING * o.body.getDefence() : 0));
         if (o.reserve <= 0) {
             return;
@@ -328,6 +335,23 @@ final class Simulation {
             float angle = (float) Math.atan2(dy, dx) + turn;
             o.goal = o.heading + (float) Math.IEEEremainder(angle - o.heading, TURN_AROUND);
         }
+    }
+
+    /** Whether there is anything at all for it in the nine cells around: nobody chews on air. */
+    private boolean hasBite(Organism o) {
+        for (int i = 0; i < 9; i++) {
+            int cell = world.cell((int) o.x + i % 3 - 1, (int) o.y + i / 3 - 1);
+            if (world.getPlant(cell) > 0 && o.body.getDigestion(world.getSpecies(cell)) >= EDIBLE
+                    || world.getMeat(cell) > 0 && o.body.getDigestion(Food.MEAT.ordinal()) >= EDIBLE) {
+                return true;
+            }
+            for (int kind = 0; o.body.eatsSeeds() && kind < Food.PLANTS; kind++) {
+                if (world.getSeeds(cell, kind) > 0 && o.body.getDigestion(kind) >= EDIBLE) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Takes from each of the nine cells around as much of each food as its diet is made for. */
