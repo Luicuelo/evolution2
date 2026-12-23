@@ -4,7 +4,7 @@ Notas de diseño, 2026-12-22. `DISENO.txt` describe `evolution` y la versión de
 
 ## Idea
 
-Un mundo cerrado, un solo antepasado con 13 genes que sobre todo come
+Un mundo cerrado, un solo antepasado con 19 genes que sobre todo come
 del pasto más extendido de su mundo y ninguna meta. Todo lo demás son genes que se copian, se pierden y se
 acumulan, y se tienen que poder ver.
 
@@ -19,12 +19,13 @@ mueve de un sitio a otro y ninguna la crea ni la destruye, así que el total es 
 
 ## Suelo, semillas y plantas
 
-400 x 400 celdas en un toro. Cada una guarda suelo, carne, como mucho una planta y hasta 12 semillas de cualquier
-pasto. No hay zonas: el color del suelo es el de las semillas que tiene. Al empezar se siembran 8 por celda, por
+400 x 400 celdas en un toro. Cada una guarda suelo, carne, como mucho una planta y hasta 3 semillas de cualquier
+pasto. No hay zonas: el color del suelo es el de las semillas que tiene. Al empezar se siembran 3 por celda, por
 regiones. Cada celda se visita una vez cada 25 ticks.
 
-- **Semilla**: vale 10 de materia. En cada visita se pudre el 2 %. Si no hay planta, brota una de cada 12 visitas,
-  de cualquiera de las que haya: un sitio con más semillas de otro pasto acaba siendo suyo.
+- **Semilla**: vale 10 de materia. En cada visita se pudre el 5 %. Si no hay planta, brota una de cada 12 visitas,
+  pero solo si su pasto es el que más hierba viva tiene alrededor (12 x 12 celdas) o si no queda ninguna. Así los
+  pastos no se mezclan, el arrasado lo invade el vecino, y con tan pocas semillas lo pelado queda pelado un tiempo.
 - **Joven** (hasta 150, el 15 %): brota con 50 y crece según su masa, la fertilidad de la celda, el suelo y la
   hierba de alrededor. No siembra: comida entera antes de madurar, no deja nada.
 - **Madura**: sigue creciendo y, una de cada tres visitas, deja una semilla alrededor: la mayoría a menos de
@@ -48,7 +49,7 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 | `alone` | no ve a ninguna de su tipo |
 | `prey` | es carnívora y ve un herbívoro |
 | `hunter` | es herbívora y ve un carnívoro |
-| `nothing` | no hay ninguna otra orden que cumplir |
+| `nothing` | no huele nada de lo que puede vivir, ni ve presa: es la de irse a otra parte |
 | `body` | nunca: no son órdenes, sus genes de defensa y olfato actúan por estar |
 
 - Órdenes: comer, atacar, dividirse, girar hacia, girar en contra, izquierda, derecha y avanzar. Cada
@@ -74,15 +75,15 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 - Hay escasez: se aprovecha la mitad de la planta y tres cuartos de la carne, y comer cuesta 24, así que
   rebuscar donde casi no queda nada sale a pérdidas. Aprovechar menos de la planta no trae más muertes
   sino menos bacterias, más hierba y ningún cazador: con 0,42 ya hay mundos que casi se apagan.
-- Lo que no se huele no se come. Sin genes de olfato se huele la hierba desde el 15 % de lo que cabe, y cada gen
-  baja ese límite a la mitad: con dos o más apuran una zona. A cambio, cada uno quita un 30 % del bocado a los
+- Lo que no se huele no se come. Sin genes de olfato se huele la hierba desde el 8 % de lo que cabe, y cada gen
+  baja ese límite a la mitad: con dos o más apuran una zona. A cambio, cada uno quita un 10 % del bocado a los
   tallos crecidos (600 o más; por debajo de 200, nada). Conviven las que siegan y las que apuran, y se turnan.
   Con dos o más encuentran también las semillas y se las comen: donde pasan no rebrota nada.
-- Una carnívora gasta en reposo 4 por tick y una herbívora 10: entre presa y presa pasa mucho tiempo.
+- Una carnívora gasta en reposo 5 por tick y una herbívora 12: entre presa y presa pasa mucho tiempo.
 - Un ataque arranca reserva: dos tercios los traga quien ataca y el resto cae al suelo como carne, para
   quien llegue antes. Solo atacan las carnívoras, y solo a herbívoras.
 - Cada gen de defensa reduce a la mitad las heridas y le quita 40 a quien muerde, que puede morir de ello. A
-  cambio vivir cuesta 3 más por tick (sobre 10) y cada avance 5 más (sobre 14).
+  cambio vivir cuesta 3 más por tick (sobre 12) y cada avance 5 más (sobre 14).
 - Envejecer encarece vivir.
 
 ## Lo que se ve en el cuerpo
@@ -97,9 +98,9 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 
 `Headless <semilla> <ticks> neutral` corre un mundo donde los genes se heredan y mutan pero no hacen
 nada. Es la vara de medir: lo que pase igual en él no es selección. `measure.ps1` compara los dos.
-Tras 8000 ticks los mundos con selección tienen de 23 a 32 genes por bacteria y los neutros unos 16. La defensa
-sigue a la caza: 2,2 por herbívoro donde se caza mucho y menos de 0,1 donde aún no (0,4 a 0,6 en los neutros). El
-olfato sube y baja con la hierba que haya.
+Tras 8000 ticks los mundos con selección tienen de 27 a 32 genes por bacteria y los neutros unos 22, y las dietas son
+casi puras (0,97 contra 0,59). La defensa sigue a la caza: de 0,7 a 1,3 por herbívoro donde se caza y casi nada donde
+no (0,3 a 0,5 en los neutros). El olfato queda en 0,2 (0,4 a 0,6 en los neutros): hoy pocas lo aprovechan.
 
 ## Ficheros
 

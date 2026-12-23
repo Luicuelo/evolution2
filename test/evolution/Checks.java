@@ -18,7 +18,7 @@ final class Checks {
 
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
-                Checks::kinds, Checks::senses, Checks::turns, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::births,
+                Checks::kinds, Checks::senses, Checks::turns, Checks::searches, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::births,
                 Checks::torus, Checks::zones, Checks::meadows, Checks::plants, Checks::manure).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -169,10 +169,33 @@ final class Checks {
         check("and with one it is not", o.feels(Stimulus.MATE) && !o.feels(Stimulus.ALONE));
     }
 
+    /** With company but no food at hand, it obeys the chain that takes it elsewhere, and goes. */
+    private static void searches() {
+        boolean[] felt = new boolean[2];
+        double[] gone = new double[2];
+        for (int bare = 0; bare < 2; bare++) {
+            Simulation world = empty(13);
+            for (int cell = 0; bare == 1 && cell < world.world.width * world.world.height; cell++) {
+                world.world.addSoil(cell, world.world.graze(cell, World.PLANT_MAX));
+            }
+            Food food = Food.ALL[world.world.getSpecies(world.world.cell(200, 200))];
+            String diet = food.name().substring(0, 1).repeat(4);
+            Organism o = put(world, 1, Genome.read(diet + " nothing:AD,AD"), 200, 200, 2000);
+            put(world, 2, STONE, 203, 200, 2000);
+            run(world, 60);
+            felt[bare] = o.feels(Stimulus.NOTHING);
+            gone[bare] = Math.abs(world.world.deltaX(200, o.x));
+        }
+        check(String.format("without food at hand it goes elsewhere, and with it it does not (%.0f cells, %.0f)", gone[1],
+                gone[0]), felt[1] && !felt[0] && gone[1] > 10 && gone[0] < 1);
+    }
+
     /** The panel lights the genes with this. */
     private static void turns() {
         Simulation world = empty(3);
-        Organism o = put(world, 1, Genome.read("YYYY alone:AD,TL,TR nothing:TL,TL"), 100, 100, 1500);
+        // It can eat what grows there, so it does not feel that there is nothing.
+        String diet = Food.ALL[world.world.getSpecies(world.world.cell(100, 100))].name().substring(0, 1).repeat(4);
+        Organism o = put(world, 1, Genome.read(diet + " alone:AD,TL,TR nothing:TL,TL"), 100, 100, 1500);
         while ((world.getTick() + o.id) % Simulation.TURN_TICKS != 0) {
             world.tick();
         }
@@ -328,7 +351,8 @@ final class Checks {
                     int cell = ground.cell(x - 2 + j % 5, y - 2 + j / 5);
                     if (j != 12 && most(ground, cell) > 0) {
                         sown[i] = true;
-                        early += highest[i] < World.MATURE - World.SEED ? 1 : 0;
+                        // If nothing ever came up at home, the wind brought it.
+                        early += highest[i] > 0 && highest[i] < World.MATURE - World.SEED ? 1 : 0;
                     }
                 }
             }
@@ -337,7 +361,7 @@ final class Checks {
         for (boolean one : sown) {
             mothers += one ? 1 : 0;
         }
-        // The wind may have brought some of the early ones.
+        // The wind may have brought some of these too.
         check("plants leave seeds, but not before they are grown up (" + mothers + ", " + early + " early)",
                 mothers > 40 && early <= 5);
     }
@@ -471,7 +495,7 @@ final class Checks {
             }
             run(world, Simulation.TURN_TICKS);
             for (Organism o : prey) {
-                lost[i] += (4000 - o.reserve - Simulation.TURN_TICKS * (10 + 3 * i)) / 100.0;
+                lost[i] += (4000 - o.reserve - Simulation.TURN_TICKS * (12 + 3 * i)) / 100.0;
             }
         }
         check(String.format("each gene of defence halves the wounds (%.0f, %.0f, %.0f)", lost[0], lost[1], lost[2]),
@@ -505,7 +529,7 @@ final class Checks {
     private static void noses() {
         String[] bodies = { "YYYY yellow:EA", "YYYY body:SM yellow:EA", "YYYY body:SM,SM yellow:EA" };
         // Plants left per cell: hardly any, some, all, and none but with seeds.
-        int[] levels = { 50, 100, World.PLANT_MAX, 0 };
+        int[] levels = { 30, 60, World.PLANT_MAX, 0 };
         int[][] left = new int[levels.length][3];
         for (int level = 0; level < levels.length; level++) {
             for (int i = 0; i < 3; i++) {
@@ -541,7 +565,7 @@ final class Checks {
         check("the last leaves are for who can smell them " + Arrays.deepToString(left),
                 left[0][0] == left[0][1] && left[0][2] > left[0][0] && left[1][1] > left[1][0]);
         check("and grown stalks for who cannot", left[2][0] > left[2][1] && left[2][1] > left[2][2]);
-        check("two genes of smell find and eat seeds, one does not", left[3][2] > left[3][1] + 50);
+        check("two genes of smell find and eat seeds, one does not", left[3][2] > left[3][1] + 20);
         check("smell is silent in a carnivore", Genome.read("MMMM body:SM").getSmell() == 0);
     }
 

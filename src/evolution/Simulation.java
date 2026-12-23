@@ -16,9 +16,9 @@ final class Simulation {
     private static final int FOUNDER_RESERVE = 1500;
 
     /** Units per tick of being alive. */
-    private static final int BASAL = 10;
+    private static final int BASAL = 12;
     /** The same for a carnivore, which idles between meals: without it hunters starve where prey is scarce. */
-    private static final int CARNIVORE_BASAL = 4;
+    private static final int CARNIVORE_BASAL = 5;
     /** Age in ticks at which being alive costs twice as much; it keeps growing by the square. */
     private static final float OLD_AGE = 1500;
 
@@ -44,13 +44,16 @@ final class Simulation {
     static final float SIGHT = 11;
     private static final float NOSE = 7;
     /** How strong a food must smell to be felt. What is not felt is not eaten: grass is grazed down to this. */
-    private static final float PLANT_SCENT = 0.15f;
+    private static final float PLANT_SCENT = 0.08f;
     /** Each gene of smell halves that for plants, and takes this part off the bites of fully grown ones. */
-    private static final float FINE_MOUTH = 0.3f;
+    private static final float FINE_MOUTH = 0.1f;
     /** Plant from which a stalk starts to be tough, and at which it is fully grown. */
     private static final int TENDER = 200;
     private static final int TOUGH = 600;
     private static final float MEAT_SCENT = 0.10f;
+
+    /** What a body must digest of a food to count on it: with none of those at hand, there is nothing here. */
+    private static final float EDIBLE = 0.1f;
 
     private static final float REACH = 6;
     private static final int DAMAGE = 2000;
@@ -201,10 +204,12 @@ final class Simulation {
     /** Finds out what there is around, and lines up the chains that answer to it. */
     private void startTurn(Organism o) {
         o.forget();
+        boolean fed = false;
         for (Food food : Food.ALL) {
             Stimulus stimulus = Stimulus.ALL[food.ordinal()];
             if (stimulus.isFeltBy(o.body.isCarnivore()) && smell(o, food.ordinal())) {
                 o.obey(stimulus);
+                fed |= o.body.getDigestion(food.ordinal()) >= EDIBLE;
             }
         }
         seeOthers(o);
@@ -216,7 +221,7 @@ final class Simulation {
         if (o.stranger != null) {
             o.obey(o.body.isCarnivore() ? Stimulus.PREY : Stimulus.HUNTER);
         }
-        if (o.getOrders() == 0) {
+        if (!fed && !(o.body.isCarnivore() && o.stranger != null)) {
             o.obey(Stimulus.NOTHING);
         }
     }

@@ -14,8 +14,8 @@ final class World {
     /** Side of the blocks of cells in which smells are added up. */
     static final int BLOCK = 4;
 
-    private static final int START_SOIL = 420;
-    private static final int START_SEEDS = 8;
+    private static final int START_SOIL = 470;
+    private static final int START_SEEDS = 3;
     private static final int START_PLANT = 300;
     private static final int WARM_UP = 80;
     private static final float GROWTH = 0.4f;
@@ -36,12 +36,14 @@ final class World {
     /** How far seeds usually fall, one in how many visits, and how many fit in a cell. */
     private static final float THROW = 3.5f;
     private static final int SOWING = 3;
-    static final int SEEDS_MAX = 12;
+    static final int SEEDS_MAX = 3;
     /** The part of the seeds that rots in each visit, and in how many of them one comes up in a bare cell. */
-    private static final float SEED_ROT = 0.02f;
+    private static final float SEED_ROT = 0.05f;
     private static final int SPROUTING = 12;
     /** Plants per cell, among those around, at which there is nothing left for any of them to grow. */
     private static final float CROWD = 600;
+    /** Side, in blocks, of the square around a seed that must be mostly of its kind. */
+    private static final int HOME = 3;
     /** Visits for the wind to bring a seed to a cell with none. */
     private static final int WIND = 30000;
     private static final int[] RING_X = { 1, 1, 0, -1, -1, -1, 0, 1, 3, 2, 0, -2, -3, -2, 0, 2 };
@@ -263,12 +265,33 @@ final class World {
         while (pick >= seeds[kind][cell]) {
             pick -= seeds[kind++][cell];
         }
+        if (!isAtHome(cell, kind)) {
+            return;
+        }
         addSeeds(cell, kind, -1);
         int eaten = Math.min(manure[cell], MANURE);
         manure[cell] -= eaten;
         int drawn = Math.min(soil[cell], SPROUT - SEED);
         soil[cell] -= drawn;
         root(cell, kind, SEED + drawn + eaten, dice);
+    }
+
+    /**
+     * Whether no other pasture has more living plants around a cell: in the shade of others a seed does
+     * not come up. So pastures keep apart, and one that is eaten bare is taken by its neighbours.
+     */
+    private boolean isAtHome(int cell, int kind) {
+        int x = cell % width / BLOCK;
+        int y = cell / width / BLOCK;
+        int rows = height / BLOCK;
+        int[] mass = new int[Food.PLANTS];
+        for (int i = 0; i < HOME * HOME; i++) {
+            int block = (y + i / HOME - HOME / 2 + rows) % rows * blocks + (x + i % HOME - HOME / 2 + blocks) % blocks;
+            for (int other = 0; other < mass.length; other++) {
+                mass[other] += smell[other][block];
+            }
+        }
+        return mass[kind] >= Math.max(mass[0], Math.max(mass[1], mass[2]));
     }
 
     /** Some live twice as long as others, so that meadows do not die all at once. */

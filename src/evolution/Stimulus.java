@@ -16,7 +16,7 @@ enum Stimulus {
     HUNTER("hunter", TURN_TO, TURN_AWAY, TURN_LEFT, TURN_RIGHT, ADVANCE),
     /** Nobody of its kind in sight. */
     ALONE("alone", SPLIT, TURN_LEFT, TURN_RIGHT, ADVANCE),
-    /** There was not a single order to obey. */
+    /** No food it can live on, nor prey: time to go somewhere else. */
     NOTHING("nothing", TURN_LEFT, TURN_RIGHT, ADVANCE),
     /** Not something felt but what the body is made of: its genes are never obeyed. */
     BODY("body", DEFENCE, SMELL);
