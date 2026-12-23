@@ -27,7 +27,8 @@ regiones. Cada celda se visita una vez cada 25 ticks.
   de cualquiera de las que haya: un sitio con más semillas de otro pasto acaba siendo suyo.
 - **Joven** (hasta 150, el 15 %): brota con 50 y crece según su masa, la fertilidad de la celda, el suelo y la
   hierba de alrededor. No siembra: comida entera antes de madurar, no deja nada.
-- **Madura**: sigue creciendo y, una de cada tres visitas, deja una semilla a una o dos celdas.
+- **Madura**: sigue creciendo y, una de cada tres visitas, deja una semilla alrededor: la mayoría a menos de
+  cinco celdas y alguna hasta diez. De esa distancia depende lo deprisa que un pasto invade a otro.
 - **Vieja**: pasados entre 1300 y 2700 ticks deja de sembrar y crecer, se vuelve pajiza y pierde el 12 % por
   visita, que vuelve al suelo, hasta morir.
 - **Carne**: es abono. La hierba crece hasta cuatro veces más deprisa, brota cuatro veces antes y nace más grande.

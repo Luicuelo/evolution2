@@ -22,7 +22,7 @@ final class Painter {
     /** Bare ground, and what the seeds of each plant tint it with: hardly a hint, for the plants to stand out. */
     private static final int BARE = 0x08080A;
     private static final int[] SOWN = { 0x1B1509, 0x0B1B0F, 0x0C1426 };
-    private static final int[] PASTURE = { 0xA88420, 0x2F9440, 0x2F62C4 };
+    private static final int[] PASTURE = { 0xBE9626, 0x36A64A, 0x3F78E0 };
     /** Old plants turn to straw. */
     private static final int STRAW = 0x6A5A48;
     private static final int CARRION = 0x8A2A34;
@@ -35,7 +35,7 @@ final class Painter {
 
     static {
         for (int mass = 0; mass < LUSH.length; mass++) {
-            LUSH[mass] = (int) Math.round(256 * Math.pow(mass / (double) World.PLANT_MAX, 0.8));
+            LUSH[mass] = (int) Math.round(256 * Math.pow(mass / (double) World.PLANT_MAX, 0.6));
         }
     }
 

@@ -33,8 +33,8 @@ final class World {
     /** Meat is manure: what a sprout takes of it to start with, and how many times faster grass grows on plenty. */
     private static final int MANURE = 160;
     private static final int MANURED = 4;
-    /** How far seeds fall, one in how many visits, and how many fit in a cell. */
-    private static final int THROW = 2;
+    /** How far seeds usually fall, one in how many visits, and how many fit in a cell. */
+    private static final float THROW = 3.5f;
     private static final int SOWING = 3;
     static final int SEEDS_MAX = 12;
     /** The part of the seeds that rots in each visit, and in how many of them one comes up in a bare cell. */
@@ -219,7 +219,7 @@ final class World {
         soil[cell] -= change;
         setPlant(cell, mass + change);
         if (plant[cell] >= MATURE && dice.below(SOWING) == 0) {
-            int to = cell(x + dice.below(2 * THROW + 1) - THROW, y + dice.below(2 * THROW + 1) - THROW);
+            int to = cell(x + Math.round(THROW * dice.bell()), y + Math.round(THROW * dice.bell()));
             if (countSeeds(to) < SEEDS_MAX) {
                 setPlant(cell, plant[cell] - SEED);
                 addSeeds(to, species[cell], 1);
