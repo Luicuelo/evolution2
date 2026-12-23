@@ -3,10 +3,10 @@ package evolution;
 /** One bacterium: where it is, what it carries and the orders its genes have given it. */
 final class Organism {
     /** Matter of the body itself: the father pays it and the corpse gives it back. */
-    static final int BODY = 700;
+    static final int BODY = 1200;
     static final int RESERVE_MAX = 4000;
     /** The reserve it takes to split. */
-    static final int SPLIT_RESERVE = 1900;
+    static final int SPLIT_RESERVE = 2600;
 
     final long id;
     final long fatherId;

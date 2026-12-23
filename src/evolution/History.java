@@ -2,8 +2,8 @@ package evolution;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.paint.Color;
 
 /**
  * The whole story of a world, always from its first tick: when the samples no longer fit, every
@@ -13,7 +13,7 @@ final class History {
     private static final int FIRST_PERIOD = 30;
     private static final int MAX_SAMPLES = 700;
 
-    /** Herbivores and carnivores. */
+    /** How many there were with each trait. */
     private final List<int[]> samples = new ArrayList<>();
     private int period = FIRST_PERIOD;
 
@@ -37,8 +37,7 @@ final class History {
                 return false;
             }
         }
-        int carnivores = (int) simulation.getOrganisms().stream().filter(o -> o.genome.isCarnivore()).count();
-        samples.add(new int[] { simulation.getOrganisms().size() - carnivores, carnivores });
+        samples.add(Trait.count(simulation));
         return true;
     }
 
@@ -47,32 +46,30 @@ final class History {
     }
 
     /** The most there have ever been, among the samples. */
-    int getPeak(int kind) {
-        return samples.stream().mapToInt(sample -> sample[kind]).max().orElse(0);
+    int getPeak(Trait trait) {
+        return samples.stream().mapToInt(sample -> sample[trait.ordinal()]).max().orElse(0);
     }
 
-    /** Fills the area under one of the two curves, on a scale of its own: from the start until now. */
-    void draw(GraphicsContext pen, int kind, double x, double y, double width, double height, Color color) {
+    /** Draws the curves of some traits, from the start until now and all on one scale, so that they can be compared. */
+    void draw(GraphicsContext pen, Set<Trait> traits, double x, double y, double width, double height) {
         pen.setFill(Theme.WELL);
         pen.fillRect(x, y, width, height);
         if (samples.size() < 2) {
             return;
         }
-        double scale = (height - 3) / Math.max(20, getPeak(kind));
+        // Room at the top for a line of text.
+        double scale = (height - 17) / Math.max(20, traits.stream().mapToInt(this::getPeak).max().orElse(0));
         int count = samples.size();
-        double[] xs = new double[count + 2];
-        double[] ys = new double[count + 2];
-        for (int i = 0; i < count; i++) {
-            xs[i] = x + width * i / (count - 1);
-            ys[i] = y + height - samples.get(i)[kind] * scale;
-        }
-        xs[count] = x + width;
-        xs[count + 1] = x;
-        ys[count] = ys[count + 1] = y + height;
-        pen.setFill(color.deriveColor(0, 1, 1, 0.35));
-        pen.fillPolygon(xs, ys, count + 2);
-        pen.setStroke(color);
+        double[] xs = new double[count];
+        double[] ys = new double[count];
         pen.setLineWidth(1.5);
-        pen.strokePolyline(xs, ys, count);
+        for (Trait trait : traits) {
+            for (int i = 0; i < count; i++) {
+                xs[i] = x + width * i / (count - 1);
+                ys[i] = y + height - 1 - samples.get(i)[trait.ordinal()] * scale;
+            }
+            pen.setStroke(Theme.color(trait.rgb));
+            pen.strokePolyline(xs, ys, count);
+        }
     }
 }

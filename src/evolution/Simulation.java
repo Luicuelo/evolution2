@@ -7,24 +7,29 @@ import java.util.stream.IntStream;
 
 /** The life on the ground. A seed always gives the same story. */
 final class Simulation {
-    static final int WIDTH = 400;
-    static final int HEIGHT = 400;
+    static final int WIDTH = 800;
+    static final int HEIGHT = 800;
     /** Every bacterium looks around and reads its genes once in this many ticks. */
     static final int TURN_TICKS = 12;
 
     private static final int FOUNDERS = 150;
     private static final int FOUNDER_RESERVE = 1500;
+    /** Every how many ticks the wind brings a bacterium with its handful of seeds, and the least it can come with. */
+    private static final int COLONIST = 700;
+    private static final int COLONIST_RESERVE = 1000;
 
     /** Units per tick of being alive. */
-    private static final int BASAL = 12;
+    private static final int BASAL = 10;
     /** The same for a carnivore, which idles between meals: without it hunters starve where prey is scarce. */
-    private static final int CARNIVORE_BASAL = 5;
+    private static final int CARNIVORE_BASAL = 4;
     /** Age in ticks at which being alive costs twice as much; it keeps growing by the square. */
     private static final float OLD_AGE = 1500;
 
-    /** What EAT takes from each of the nine cells around, for who eats nothing else. */
-    private static final int GRAZE_BITE = 90;
-    private static final int MEAT_BITE = 160;
+    /** What EAT takes from each of the cells around, for who eats nothing else. */
+    private static final int GRAZE_BITE = 400;
+    private static final int MEAT_BITE = 500;
+    /** Side of the square of cells a mouth covers: one bite clears it, and two or three make a child. */
+    private static final int MOUTH = 5;
     /** Seeds in each of those bites. */
     private static final float SEED_BITE = 8;
     /** The part of what is eaten that stays in the body; the rest is manure. */
@@ -32,11 +37,11 @@ final class Simulation {
     private static final float MEAT_KEPT = 0.75f;
 
     /** Speed given by one ADVANCE, and the part of it left after a tick. */
-    private static final float PUSH = 0.30f;
+    private static final float PUSH = 0.60f;
     private static final float GLIDE = 0.88f;
-    private static final float SPEED_MAX = 0.9f;
+    private static final float SPEED_MAX = 2.2f;
     /** How much the body can turn in a tick, and how much TURN_LEFT and TURN_RIGHT ask for. */
-    private static final float SWING = 0.16f;
+    private static final float SWING = 0.30f;
     private static final float QUARTER = (float) (Math.PI / 4);
     private static final float TURN_AROUND = (float) (2 * Math.PI);
 
@@ -54,8 +59,8 @@ final class Simulation {
     private static final int TOUGH = 600;
     private static final float MEAT_SCENT = 0.10f;
 
-    /** What a body must digest of a food to count on it: with none of those at hand, there is nothing here. */
-    private static final float EDIBLE = 0.1f;
+    /** What a body must digest of a food to count on it, and to bite it: a plant nobody can eat grows in peace. */
+    private static final float EDIBLE = 0.25f;
 
     private static final float REACH = 6;
     private static final int DAMAGE = 2000;
@@ -92,14 +97,20 @@ final class Simulation {
 
     /** In a neutral world genes are inherited and mutate but do nothing: the measure of chance. */
     Simulation(long seed, boolean neutral) {
+        this(seed, neutral, World.LAND);
+    }
+
+    Simulation(long seed, boolean neutral, float land) {
         this.neutral = neutral;
         dice = new Dice(seed);
-        world = new World(WIDTH, HEIGHT, dice);
+        world = new World(WIDTH, HEIGHT, land, dice);
         Genome ancestor = Genome.ancestor(world.getWidest());
         for (int i = 0; i < FOUNDERS; i++) {
             Organism founder = new Organism(++lastId, null, null, ancestor, ancestor, 0);
-            founder.x = dice.unit() * WIDTH;
-            founder.y = dice.unit() * HEIGHT;
+            do {
+                founder.x = dice.unit() * WIDTH;
+                founder.y = dice.unit() * HEIGHT;
+            } while (!isPasture(founder, world.getWidest()));
             founder.goal = dice.unit() * TURN_AROUND;
             founder.setHeading(founder.goal);
             founder.reserve = FOUNDER_RESERVE;
@@ -108,10 +119,18 @@ final class Simulation {
         arrange();
     }
 
+    private boolean isPasture(Organism o, Food food) {
+        int cell = world.cell((int) o.x, (int) o.y);
+        return world.getPlant(cell) > 0 && world.getSpecies(cell) == food.ordinal();
+    }
+
     // ---- The clock --------------------------------------------------------------------------
 
     void tick() {
         world.grow(tick, dice);
+        if (world.windy && tick % COLONIST == COLONIST - 1) {
+            land();
+        }
         // Looking only reads the world and only writes in who looks: the order does not matter.
         IntStream.range(0, organisms.size()).parallel().mapToObj(organisms::get)
                 .filter(o -> (tick + o.id) % TURN_TICKS == 0).forEach(this::startTurn);
@@ -125,6 +144,24 @@ final class Simulation {
         organisms.removeIf(organism -> organism.dead);
         arrange();
         tick++;
+    }
+
+    /** So that no world is dead for good, now and then one like the founders comes with the wind, on what it eats. */
+    private void land() {
+        int cell = world.blow(dice);
+        int matter = world.dig(cell, Organism.BODY + COLONIST_RESERVE);
+        if (matter < Organism.BODY + COLONIST_RESERVE) {
+            world.addSoil(cell, matter);
+            return;
+        }
+        Genome genome = Genome.ancestor(Food.ALL[world.getSpecies(cell)]);
+        Organism colonist = new Organism(++lastId, null, null, genome, genome, tick);
+        colonist.x = cell % WIDTH;
+        colonist.y = cell / WIDTH;
+        colonist.goal = dice.unit() * TURN_AROUND;
+        colonist.setHeading(colonist.goal);
+        colonist.reserve = COLONIST_RESERVE;
+        organisms.add(colonist);
     }
 
     /** Sorts everybody by bucket into plain arrays: neighbours are read all the time. */
@@ -195,9 +232,14 @@ final class Simulation {
         world.addSoil(world.cell((int) o.x, (int) o.y), spent);
     }
 
+    /** The flesh of a carnivore is no good but for the grass: they cannot live on their own dead. */
     private void die(Organism o) {
         o.dead = true;
-        world.dropMeat(o.x, o.y, Organism.BODY + o.reserve);
+        if (o.body.isCarnivore()) {
+            world.dropManure(o.x, o.y, Organism.BODY + o.reserve);
+        } else {
+            world.dropMeat(o.x, o.y, Organism.BODY + o.reserve);
+        }
         o.reserve = 0;
     }
 
@@ -337,10 +379,10 @@ final class Simulation {
         }
     }
 
-    /** Whether there is anything at all for it in the nine cells around: nobody chews on air. */
+    /** Whether there is anything at all for it in reach of its mouth: nobody chews on air. */
     private boolean hasBite(Organism o) {
-        for (int i = 0; i < 9; i++) {
-            int cell = world.cell((int) o.x + i % 3 - 1, (int) o.y + i / 3 - 1);
+        for (int i = 0; i < MOUTH * MOUTH; i++) {
+            int cell = world.cell((int) o.x + i % MOUTH - MOUTH / 2, (int) o.y + i / MOUTH - MOUTH / 2);
             if (world.getPlant(cell) > 0 && o.body.getDigestion(world.getSpecies(cell)) >= EDIBLE
                     || world.getMeat(cell) > 0 && o.body.getDigestion(Food.MEAT.ordinal()) >= EDIBLE) {
                 return true;
@@ -354,14 +396,15 @@ final class Simulation {
         return false;
     }
 
-    /** Takes from each of the nine cells around as much of each food as its diet is made for. */
+    /** Takes from each of the cells in reach as much of each food as its diet is made for. */
     private void eat(Organism o) {
-        for (int i = 0; i < 9; i++) {
-            int cell = world.cell((int) o.x + i % 3 - 1, (int) o.y + i / 3 - 1);
+        for (int i = 0; i < MOUTH * MOUTH; i++) {
+            int cell = world.cell((int) o.x + i % MOUTH - MOUTH / 2, (int) o.y + i / MOUTH - MOUTH / 2);
             int room = Organism.RESERVE_MAX - o.reserve;
             float tough = Math.max(0, Math.min(1, (world.getPlant(cell) - TENDER) / (float) (TOUGH - TENDER)));
             float mouth = Math.max(0, 1 - FINE_MOUTH * o.body.getSmell() * tough);
-            int bite = Math.round(GRAZE_BITE * mouth * o.body.getDigestion(world.getSpecies(cell)));
+            float fit = o.body.getDigestion(world.getSpecies(cell));
+            int bite = fit < EDIBLE ? 0 : Math.round(GRAZE_BITE * mouth * fit);
             int grass = world.graze(cell, Math.min(room, bite));
             bite = Math.round(MEAT_BITE * o.body.getDigestion(Food.MEAT.ordinal()));
             int flesh = world.takeMeat(cell, Math.min(room - grass, bite));
@@ -426,7 +469,8 @@ final class Simulation {
         child.reserve = gift;
         child.x = world.wrapX(father.x - 2 * father.cos);
         child.y = world.wrapY(father.y - 2 * father.sin);
-        child.goal = father.heading + TURN_AROUND / 2 + 0.5f * dice.signed();
+        // Any way: a colony that eats well bursts in all directions.
+        child.goal = dice.unit() * TURN_AROUND;
         child.setHeading(child.goal);
         father.children++;
         births++;

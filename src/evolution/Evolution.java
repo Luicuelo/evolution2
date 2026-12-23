@@ -31,7 +31,7 @@ public class Evolution extends Application {
     private static final float METEORITE = 60;
 
     private final WorldView view = new WorldView(824, organism -> showPanels());
-    private final Dashboard dashboard = new Dashboard();
+    private final Dashboard dashboard = new Dashboard(this::highlight);
     private final Inspector inspector = new Inspector();
     private final History history = new History();
 
@@ -186,7 +186,7 @@ public class Evolution extends Application {
             showPanels();
         } else if (lived && view.painter.selected != null) {
             // Its genes light up tick by tick.
-            inspector.show(view.painter.selected, simulation);
+            inspector.show(view.painter.selected, simulation, dashboard.getShown());
         }
         if (now - rateSince > 1_000_000_000L) {
             rate.setText(running ? Math.round((simulation.getTick() - rateTick) * 1e9 / (now - rateSince))
@@ -198,7 +198,13 @@ public class Evolution extends Application {
 
     private void showPanels() {
         dashboard.show(simulation, history);
-        inspector.show(view.painter.selected, simulation);
+        inspector.show(view.painter.selected, simulation, dashboard.getShown());
+    }
+
+    private void highlight(Trait trait) {
+        view.painter.highlight = trait;
+        view.paint();
+        showPanels();
     }
 
     private void setRunning(boolean running) {

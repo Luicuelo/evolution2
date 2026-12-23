@@ -20,11 +20,6 @@ final class Dice {
         return (next() >>> 40) * 0x1p-24f;
     }
 
-    /** A number in [-1, 1). */
-    float signed() {
-        return 2 * unit() - 1;
-    }
-
     int below(int bound) {
         return (int) ((next() >>> 32) * bound >>> 32);
     }

@@ -16,10 +16,11 @@ final class World {
 
     private static final int START_SOIL = 470;
     private static final int START_SEEDS = 3;
-    private static final int START_PLANT = 300;
-    /** About how many patches of each plant are sown across the world: the more, the smaller. */
+    private static final int START_PLANT = 500;
+    /** How many hills a side the maps of where each plant is sown have, and how high the land must be: the rest is void. */
     private static final int PATCHES = 10;
-    private static final int WARM_UP = 80;
+    static final float LAND = 0.8f;
+    private static final int WARM_UP = 30;
     private static final float GROWTH = 0.4f;
     /** Soil at which a plant grows at half its best. */
     private static final float HALF_FED = 200;
@@ -41,17 +42,22 @@ final class World {
     static final int SEEDS_MAX = 3;
     /** The part of the seeds that rots in each visit, and in how many of them one comes up in a bare cell. */
     private static final float SEED_ROT = 0.05f;
-    private static final int SPROUTING = 12;
+    private static final int SPROUTING = 3;
     /** Plants per cell, among those around, at which there is nothing left for any of them to grow. */
     private static final float CROWD = 600;
     /** Side, in blocks, of the square around a seed that must be mostly of its kind. */
     private static final int HOME = 3;
-    /** Visits for the wind to bring a seed to a cell with none. */
-    private static final int WIND = 30000;
+    /** Plants there must be in that square for a seed to come up, unless it lies on this much manure. */
+    private static final int SHELTER = 4500;
+    private static final int RICH = 120;
+    /** Every how many ticks the wind starts an island somewhere, how wide it is and what comes up in each cell. */
+    private static final int GUST = 16;
+    private static final int CLUMP = 5;
+    private static final int CLUMP_PLANT = 200;
     private static final int[] RING_X = { 1, 1, 0, -1, -1, -1, 0, 1, 3, 2, 0, -2, -3, -2, 0, 2 };
     private static final int[] RING_Y = { 0, 1, 1, 1, 0, -1, -1, -1, 0, 2, 3, 2, 0, -2, -3, -2 };
     /** The parts of the meat and of the manure of a cell that turn into something else in each visit. */
-    private static final float ROT = 0.03f;
+    private static final float ROT = 0.012f;
     private static final float MANURE_LOSS = 0.02f;
 
     final int width;
@@ -71,8 +77,11 @@ final class World {
     private final int[][] smell;
     private final int[][] seedSmell;
     private final int blocks;
+    /** Without wind nothing comes from far away: what there is, is all there will be. */
+    boolean windy = true;
 
-    World(int width, int height, Dice dice) {
+    /** Plants grow to start with where the land is higher than that: LAND leaves islands, and 0 no void at all. */
+    World(int width, int height, float land, Dice dice) {
         if (width % BLOCK != 0 || height % BLOCK != 0 || height % ROUND != 0 || width < 100 || height < 100) {
             throw new IllegalArgumentException("The sides must be multiples of 100");
         }
@@ -105,6 +114,10 @@ final class World {
                 if (climate[i][cell] > climate[best][cell]) {
                     best = i;
                 }
+            }
+            if (climate[best][cell] < land) {
+                soil[cell] += START_SEEDS * SEED + START_PLANT;
+                continue;
             }
             addSeeds(cell, best, START_SEEDS);
             root(cell, best, START_PLANT, dice);
@@ -175,6 +188,9 @@ final class World {
     // ---- The ground lives -------------------------------------------------------------------
 
     void grow(long tick, Dice dice) {
+        if (windy && tick % GUST == 0) {
+            blow(dice);
+        }
         int slice = height / ROUND;
         // Interleaved rows, so that no edge ever sweeps the picture.
         for (int i = 0; i < slice; i++) {
@@ -183,6 +199,21 @@ final class World {
                 visit(x, y, dice);
             }
         }
+    }
+
+    /** The wind drops a handful of a plant anywhere, made of the soil it falls on. Says the cell in the middle. */
+    int blow(Dice dice) {
+        int x = dice.below(width);
+        int y = dice.below(height);
+        int kind = dice.below(Food.PLANTS);
+        for (int i = 0; i < CLUMP * CLUMP; i++) {
+            int cell = cell(x + i % CLUMP - CLUMP / 2, y + i / CLUMP - CLUMP / 2);
+            if (plant[cell] == 0 && soil[cell] >= CLUMP_PLANT) {
+                soil[cell] -= CLUMP_PLANT;
+                root(cell, kind, CLUMP_PLANT, dice);
+            }
+        }
+        return y * width + x;
     }
 
     private void visit(int x, int y, Dice dice) {
@@ -252,14 +283,9 @@ final class World {
     private void sprout(int cell, Dice dice) {
         int count = countSeeds(cell);
         if (count == 0) {
-            // So that no pasture is ever lost for good, the wind brings a seed from far away.
-            if (soil[cell] >= SEED && dice.below(WIND) == 0) {
-                soil[cell] -= SEED;
-                addSeeds(cell, dice.below(Food.PLANTS), 1);
-            }
             return;
         }
-        if (dice.below(manure[cell] > 0 ? SPROUTING / MANURED : SPROUTING) != 0) {
+        if (dice.below(manure[cell] > 0 ? 1 : SPROUTING) != 0) {
             return;
         }
         int pick = dice.below(count);
@@ -279,8 +305,9 @@ final class World {
     }
 
     /**
-     * Whether no other pasture has more living plants around a cell: in the shade of others a seed does
-     * not come up. So pastures keep apart, and one that is eaten bare is taken by its neighbours.
+     * Whether a seed has enough of its own around to come up, and no more of any other plant. So an island
+     * only grows at its shore, pastures keep apart, and one that is razed stays bare: its seeds wait for
+     * the shore to come back, or for somebody to die on them.
      */
     private boolean isAtHome(int cell, int kind) {
         int x = cell % width / BLOCK;
@@ -293,7 +320,7 @@ final class World {
                 mass[other] += smell[other][block];
             }
         }
-        return mass[kind] >= Math.max(mass[0], Math.max(mass[1], mass[2]));
+        return (mass[kind] >= SHELTER || manure[cell] >= RICH) && mass[kind] >= Math.max(mass[0], Math.max(mass[1], mass[2]));
     }
 
     /** Some live twice as long as others, so that meadows do not die all at once. */
@@ -372,6 +399,27 @@ final class World {
             amount -= part;
             addMeat(cell((int) x + i % 3 - 1, (int) y + i / 3 - 1), part);
         }
+    }
+
+    /** The same with manure. */
+    void dropManure(float x, float y, int amount) {
+        for (int i = 0; i < 9; i++) {
+            int part = amount / (9 - i);
+            amount -= part;
+            manure[cell((int) x + i % 3 - 1, (int) y + i / 3 - 1)] += part;
+        }
+    }
+
+    /** Takes soil from the nine cells around one, as much as there is up to an amount. */
+    int dig(int cell, int amount) {
+        int dug = 0;
+        for (int i = 0; i < 9; i++) {
+            int near = cell(cell % width + i % 3 - 1, cell / width + i / 3 - 1);
+            int part = Math.min(soil[near], amount - dug);
+            soil[near] -= part;
+            dug += part;
+        }
+        return dug;
     }
 
     // ---- Reading ----------------------------------------------------------------------------

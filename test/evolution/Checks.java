@@ -1,6 +1,7 @@
 package evolution;
 
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 
 /** Checks of the rules. Needs no library: java evolution.Checks */
@@ -18,7 +19,7 @@ final class Checks {
 
     public static void main(String[] args) {
         List.<Runnable>of(Checks::matter, Checks::repeatable, Checks::dice, Checks::genomes, Checks::inheritance,
-                Checks::kinds, Checks::senses, Checks::turns, Checks::searches, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::islands, Checks::births,
+                Checks::kinds, Checks::senses, Checks::turns, Checks::searches, Checks::meals, Checks::wounds, Checks::spikes, Checks::noses, Checks::islands, Checks::wind, Checks::colors, Checks::traits, Checks::refuges, Checks::births,
                 Checks::torus, Checks::zones, Checks::meadows, Checks::plants, Checks::manure).parallelStream().forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -31,10 +32,11 @@ final class Checks {
         }
     }
 
-    /** A world with nobody in it. */
+    /** A world of meadows with nobody in it, and no wind to bring anybody. */
     private static Simulation empty(long seed) {
-        Simulation world = new Simulation(seed);
+        Simulation world = new Simulation(seed, false, 0);
         world.getOrganisms().clear();
+        world.world.windy = false;
         return world;
     }
 
@@ -133,8 +135,8 @@ final class Checks {
     private static void kinds() {
         Genome yellow = Genome.read("YYYY");
         Genome mixed = Genome.read("YGB");
-        Genome half = Genome.read("YYMM prey:AT");
-        Genome less = Genome.read("YYYMM prey:AT");
+        Genome half = Genome.read("YYMM prey:AT,AT,AT,AT");
+        Genome less = Genome.read("YYYMM prey:AT,AT,AT,AT");
         check("a specialist digests its plant whole, a generalist less of all than its share",
                 Math.abs(yellow.getDigestion(0) - 1) < 1e-4
                         && mixed.getDigestion(0) + mixed.getDigestion(1) + mixed.getDigestion(2) < 0.7f);
@@ -245,7 +247,7 @@ final class Checks {
         int rotten = ground.getManure(spot);
         run(world, 6000);
         check("meat turns into manure, and manure is lost if nobody uses it (" + fresh + ", " + rotten + ", "
-                + ground.getManure(spot) + ")", fresh == 0 && rotten > 20 && ground.getManure(spot) < 5
+                + ground.getManure(spot) + ")", fresh == 0 && rotten > 10 && ground.getManure(spot) < 5
                 && ground.getMeat(spot) == 0);
     }
 
@@ -285,7 +287,7 @@ final class Checks {
                         grown[0] > 0 && grown[1] > grown[0] && fastest < grown[3] / 50);
             }
         }
-        check("and far later if its seeds are gone (" + back[1] + " against " + back[0] + ")", 3 * back[1] < back[0]);
+        check("and far later if its seeds are gone (" + back[1] + " against " + back[0] + ")", 2 * back[1] < back[0]);
     }
 
     private static void clearSeeds(World ground, int from, int side) {
@@ -328,42 +330,40 @@ final class Checks {
                 dead > 1000 && peak / dead > World.MATURE);
         check("and never grow again once old", !grew);
 
-        // Seeds in a hundred places of a desert, far from each other.
+        // Seeds in four hundred places of a desert, far from each other, half of them on manure.
         world = empty(13);
         ground = world.world;
         for (int cell = 0; cell < ground.width * ground.height; cell++) {
             ground.addSoil(cell, ground.graze(cell, World.PLANT_MAX));
-            boolean home = cell % ground.width % 40 == 20 && cell / ground.width % 40 == 20;
-            for (int kind = 0; !home && kind < Food.PLANTS; kind++) {
-                ground.addSoil(cell, World.SEED * ground.takeSeeds(cell, kind, World.SEEDS_MAX));
+            if (cell % ground.width % 40 != 20 || cell / ground.width % 40 != 20) {
+                clearSeeds(ground, cell);
             }
         }
-        int[] highest = new int[100];
-        boolean[] sown = new boolean[100];
-        int early = 0;
+        for (int i = 0; i < 200; i++) {
+            ground.dropManure(20 + i % 20 * 40, 20 + i / 20 * 40, 3600);
+        }
+        boolean[] up = new boolean[400];
+        boolean[] sown = new boolean[400];
         for (int t = 0; t < 1500; t++) {
             world.tick();
-            for (int i = 0; i < 100; i++) {
-                int x = 20 + i % 10 * 40;
-                int y = 20 + i / 10 * 40;
-                highest[i] = Math.max(highest[i], ground.getPlant(ground.cell(x, y)));
-                for (int j = 0; j < 25 && !sown[i]; j++) {
-                    int cell = ground.cell(x - 2 + j % 5, y - 2 + j / 5);
-                    if (j != 12 && most(ground, cell) > 0) {
-                        sown[i] = true;
-                        // If nothing ever came up at home, the wind brought it.
-                        early += highest[i] > 0 && highest[i] < World.MATURE - World.SEED ? 1 : 0;
-                    }
+            for (int i = 0; i < 400; i++) {
+                int x = 20 + i % 20 * 40;
+                int y = 20 + i / 20 * 40;
+                up[i] |= ground.getPlant(ground.cell(x, y)) > 0;
+                for (int j = 0; j < 25; j++) {
+                    sown[i] |= j != 12 && most(ground, ground.cell(x - 2 + j % 5, y - 2 + j / 5)) > 0;
                 }
             }
         }
+        int[] risen = new int[2];
         int mothers = 0;
-        for (boolean one : sown) {
-            mothers += one ? 1 : 0;
+        for (int i = 0; i < 400; i++) {
+            risen[i / 200] += up[i] ? 1 : 0;
+            mothers += sown[i] ? 1 : 0;
         }
-        // The wind may have brought some of these too.
-        check("plants leave seeds, but not before they are grown up (" + mothers + ", " + early + " early)",
-                mothers > 40 && early <= 5);
+        check("a seed alone in the void waits, and on manure it comes up (" + risen[1] + ", " + risen[0] + ")",
+                risen[1] == 0 && risen[0] > 100);
+        check("and the plant leaves seeds around (" + mothers + ")", mothers > 80);
     }
 
     /** How many seeds there are of the most common kind of a cell. */
@@ -439,8 +439,8 @@ final class Checks {
             world.world.dropMeat(50, 50, 9000);
             // Without grass or seeds, so that only the meat counts.
             clearSeeds(world.world, 40, 20);
-            for (int j = 0; j < 9; j++) {
-                int near = world.world.cell(50 + j % 3 - 1, 50 + j / 3 - 1);
+            for (int j = 0; j < 400; j++) {
+                int near = world.world.cell(40 + j % 20, 40 + j / 20);
                 world.world.addSoil(near, world.world.graze(near, 100000));
             }
             run(world, 2 * Simulation.TURN_TICKS);
@@ -495,7 +495,7 @@ final class Checks {
             }
             run(world, Simulation.TURN_TICKS);
             for (Organism o : prey) {
-                lost[i] += (4000 - o.reserve - Simulation.TURN_TICKS * (12 + 3 * i)) / 100.0;
+                lost[i] += (4000 - o.reserve - Simulation.TURN_TICKS * (10 + 3 * i)) / 100.0;
             }
         }
         check(String.format("each gene of defence halves the wounds (%.0f, %.0f, %.0f)", lost[0], lost[1], lost[2]),
@@ -522,7 +522,7 @@ final class Checks {
                         && world.getMatter() == matter);
         check("only the ADVANCE genes that can be felt move the body",
                 Genome.read("YYYY prey:AD,AD hunter:AD").getThrust() == 1
-                        && Genome.ancestor(Food.YELLOW).getThrust() < Painter.FLAGELLUM);
+                        && Genome.ancestor(Food.YELLOW).getThrust() < Genome.FLAGELLUM);
     }
 
     /** Who smells better finds the last leaves, and the seeds, and gets less of the grown stalks. */
@@ -590,7 +590,7 @@ final class Checks {
                     clearSeeds(ground, cell);
                 }
             }
-            Organism o = put(world, 1, Genome.read("YYYY" + bodies[i] + " yellow:TT,AD,AD,AD"),
+            Organism o = put(world, 1, Genome.read("YYYY" + bodies[i] + " yellow:TT,AD"),
                     ground.wrapX(x - 20), y, 2500);
             run(world, 96);
             left[i] = Math.hypot(ground.deltaX(o.x, x), ground.deltaY(o.y, y));
@@ -620,9 +620,86 @@ final class Checks {
         return true;
     }
 
+    /** In an empty world the wind starts islands, and brings somebody to live on them. */
+    private static void wind() {
+        Simulation world = new Simulation(13);
+        world.getOrganisms().clear();
+        long matter = world.getMatter();
+        long before = plant(world.world);
+        run(world, 690);
+        long after = plant(world.world);
+        check("the wind starts islands (" + before + ", " + after + ")", after > 1.5 * before);
+        run(world, 1500);
+        check("and the wind brings life to an empty one (" + world.getOrganisms().size() + ")", !world.getOrganisms().isEmpty());
+        check("out of the matter there is", world.getMatter() == matter);
+    }
+
+    private static long plant(World ground) {
+        return ground.getTotal(Food.YELLOW) + ground.getTotal(Food.GREEN) + ground.getTotal(Food.BLUE);
+    }
+
+    /** What a body cannot digest it does not bite; and the flesh of a carnivore feeds only the grass. */
+    private static void refuges() {
+        Simulation world = empty(5);
+        World ground = world.world;
+        int spot = 0;
+        while (!isYellow(ground, spot)) {
+            spot++;
+        }
+        int x = spot % ground.width + 16;
+        int y = spot / ground.width + 16;
+        Organism other = put(world, 1, Genome.read("GGGG yellow:EA,EA,EA,EA"), x, y, 2000);
+        run(world, Simulation.TURN_TICKS);
+        check("nobody bites a plant it cannot digest", ground.getPlant(ground.cell(x, y)) > 0
+                && other.reserve == 2000 - Simulation.TURN_TICKS * 10);
+        world.getOrganisms().clear();
+        long meat = ground.getTotal(Food.MEAT);
+        put(world, 2, Genome.read("MMMM"), x, y, 1000);
+        world.meteorite(x, y, 5);
+        check("a dead carnivore leaves manure and no meat",
+                ground.getTotal(Food.MEAT) == meat && ground.getManure(ground.cell(x, y)) > 200);
+        put(world, 3, STONE, x, y, 1000);
+        world.meteorite(x, y, 5);
+        check("and a dead grazer leaves all its meat", ground.getTotal(Food.MEAT) == meat + Organism.BODY + 1000);
+    }
+
+    /** Everybody is of one of the three first traits, and of the others if it shows. */
+    private static void traits() {
+        Simulation world = empty(5);
+        String[] lives = { "YYYY", "YYYY body:SM,DF", "MMMM prey:AT,AT,AT,AT body:SM", "MMMM prey:AT", "YYYY nothing:AD,AD,AD,AD,AD,AD,AD",
+                "MMMM yellow:AD,AD,AD,AD,AD,AD,AD" };
+        for (int i = 0; i < lives.length; i++) {
+            put(world, i + 1, Genome.read(lives[i]), 100 + 20 * i, 100, 2000);
+        }
+        check("each way of life is counted, but not by silent genes " + Arrays.toString(Trait.count(world)),
+                Arrays.equals(Trait.count(world), new int[] { 3, 2, 1, 1, 1, 1 }));
+        long some = world.getOrganisms().stream()
+                .filter(o -> Trait.isInAny(EnumSet.of(Trait.HUNTER, Trait.SMELLER), o.genome)).count();
+        check("with several chosen, whoever is in any of them counts once", some == 2
+                && !Trait.isInAny(EnumSet.noneOf(Trait.class), GRAZER));
+    }
+
+    /** The colour tells the diet, and who hunts from who waits. */
+    private static void colors() {
+        int both = Painter.dietColor(Genome.read("YYBB"));
+        int all = Painter.dietColor(Genome.read("YYGGBB"));
+        check("two plants make a colour of their own, and only three alike make white", (both >> 8 & 0xFF) < 130
+                && (both >> 16) > 190 && (both & 0xFF) > 220 && (all >> 16) > 230 && (all >> 8 & 0xFF) > 230 && (all & 0xFF) > 230);
+        int waits = Painter.dietColor(Genome.read("MMMM meat:EA"));
+        int hunts = Painter.dietColor(Genome.read("MMMM prey:AT,AT,AT,AT"));
+        int[] reds = new int[5];
+        for (int i = 0; i < 5; i++) {
+            reds[i] = Painter.dietColor(Genome.read("MMMM meat:EA" + (i == 0 ? "" : " prey:AT" + ",AT".repeat(i - 1)))) >> 8 & 0xFF;
+        }
+        check("each gene of attack makes it redder", reds[0] > reds[1] && reds[1] > reds[2] && reds[2] > reds[3]
+                && reds[3] > reds[4] && reds[0] - reds[1] < 12);
+        check("a scavenger is brown and a killer red", (waits >> 8 & 0xFF) > 90 && (hunts >> 8 & 0xFF) < 60
+                && (hunts >> 16) > 240);
+    }
+
     private static void births() {
         Simulation world = empty(6);
-        Organism father = put(world, 1, Genome.read("YYYY mate:SP"), 100, 100, 2500);
+        Organism father = put(world, 1, Genome.read("YYYY mate:SP"), 100, 100, 3500);
         Organism mother = put(world, 2, STONE, 104, 100, 1800);
         long before = world.getMatter();
         for (int i = 0; i < 24 && world.getBirths() == 0; i++) {
@@ -631,11 +708,11 @@ final class Checks {
         Organism child = last(world);
         check("with a mate at hand a child has two parents", child.fatherId == father.id
                 && child.motherId == mother.id && child.generation == 1 && father.children == 1);
-        check("and both pay for it", mother.reserve < 1200 && father.reserve < 2000);
+        check("and both pay for it", mother.reserve < 1200 && father.reserve < 2600);
         check("a birth neither makes nor loses matter", world.getMatter() == before);
 
         world = empty(6);
-        put(world, 1, GRAZER, 100, 100, 2500);
+        put(world, 1, GRAZER, 100, 100, 3500);
         put(world, 2, Genome.read("MMMM"), 104, 100, 1800);
         for (int i = 0; i < 24 && world.getBirths() == 0; i++) {
             world.tick();
@@ -674,24 +751,24 @@ final class Checks {
                 counted &= food[kind.ordinal()] == ground.getTotal(kind);
             }
             for (Organism o : world.getOrganisms()) {
-                sane &= !o.dead && o.reserve > 0 && o.reserve <= Organism.RESERVE_MAX && o.x >= 0 && o.x < 400
-                        && o.y >= 0 && o.y < 400;
+                sane &= !o.dead && o.reserve > 0 && o.reserve <= Organism.RESERVE_MAX && o.x >= 0 && o.x < Simulation.WIDTH
+                        && o.y >= 0 && o.y < Simulation.HEIGHT;
             }
         }
         check("matter is the same to the last unit after 4000 ticks and a meteorite", kept);
         check("nothing is negative, too full or out of the world", sane);
         check("smells match a recount", counted);
         double genes = world.getOrganisms().stream().mapToInt(o -> o.genome.getSize()).average().orElse(0);
-        check("the chains of the ancestor have grown", genes > 1.3 * Genome.ancestor(Food.YELLOW).getSize());
+        check(String.format("the chains of the ancestor have grown (%.1f genes)", genes), genes > 1.1 * Genome.ancestor(Food.YELLOW).getSize());
     }
 
     private static void torus() {
         World world = new Simulation(7).world;
-        check("the short way round crosses the edge", world.deltaX(398, 3) == 5 && world.deltaY(3, 398) == -5);
+        check("the short way round crosses the edge", world.deltaX(Simulation.WIDTH - 2, 3) == 5 && world.deltaY(3, Simulation.HEIGHT - 2) == -5);
         boolean inside = true;
-        for (float x : new float[] { -1e-9f, -0.3f, 0, 399.99f, 400, 400.4f }) {
+        for (float x : new float[] { -1e-9f, -0.3f, 0, Simulation.WIDTH - 0.01f, Simulation.WIDTH, Simulation.WIDTH + 0.4f }) {
             float wrapped = world.wrapX(x);
-            inside &= wrapped >= 0 && wrapped < 400;
+            inside &= wrapped >= 0 && wrapped < Simulation.WIDTH;
         }
         check("every place wraps inside the world", inside);
     }

@@ -15,6 +15,10 @@ final class Genome {
     static final float CARNIVORE = 0.5f;
     /** Genes of smell it takes to find seeds. */
     static final int SEED_EATER = 2;
+    /** Genes of ADVANCE it takes to grow a flagellum; the ancestor has fewer. */
+    static final int FLAGELLUM = 7;
+    /** Genes of attack that make a carnivore a killer from head to tail. */
+    private static final int KILLER = 4;
     private static final String LETTERS = "YGBM";
 
     /** Chances per gene and birth: of being lost, of being doubled and of being drawn anew. */
@@ -68,7 +72,7 @@ final class Genome {
     /** The ancestor of everything: eats a bit of any plant, one above all, goes on, and splits when it can. */
     static Genome ancestor(Food pasture) {
         char favourite = LETTERS.charAt(pasture.ordinal());
-        return read("YYGGBBM".replace("" + favourite + favourite, ("" + favourite).repeat(5)) + " yellow:EA,EA,EA,EA,AD green:EA,EA,EA,EA,AD blue:EA,EA,EA,EA,AD mate:SP alone:SP nothing:AD,AD");
+        return read("YYGGBBM".replace("" + favourite + favourite, ("" + favourite).repeat(5)) + " yellow:EA,EA,EA,EA,AD green:EA,EA,EA,EA,AD blue:EA,EA,EA,EA,AD meat:EA,EA,TT,AD mate:SP alone:SP nothing:AD,AD");
     }
 
     /** Reads a genome from its diet and its chains, like that of the ancestor. */
@@ -190,6 +194,10 @@ final class Genome {
         return thrust;
     }
 
+    boolean hasFlagellum() {
+        return thrust >= FLAGELLUM;
+    }
+
     /** Genes that cover the body with spikes. */
     int getDefence() {
         return count(Action.DEFENCE);
@@ -236,9 +244,14 @@ final class Genome {
         return getMeat() >= CARNIVORE - 1e-4f;
     }
 
-    /** A carnivore that attacks, rather than waiting for others to die. */
+    /** A carnivore with all the genes of attack of a killer, rather than one that lives above all on the dead. */
     boolean isHunter() {
-        return isCarnivore() && count(Action.ATTACK) > 0;
+        return isCarnivore() && count(Action.ATTACK) >= KILLER;
+    }
+
+    /** From 0 for a scavenger to 1 for who has all the genes of attack of a killer; they are silent in a herbivore. */
+    float getFierceness() {
+        return isCarnivore() ? Math.min(1, count(Action.ATTACK) / (float) KILLER) : 0;
     }
 
     /** The plant it is best at. */

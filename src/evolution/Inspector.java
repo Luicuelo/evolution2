@@ -2,6 +2,7 @@ package evolution;
 
 import java.nio.IntBuffer;
 import java.util.Locale;
+import java.util.Set;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.image.PixelBuffer;
@@ -35,15 +36,15 @@ final class Inspector extends Pane {
         getChildren().add(canvas);
     }
 
-    /** One bacterium if there is one chosen; if not, the average of each kind. */
-    void show(Organism chosen, Simulation simulation) {
+    /** One bacterium if there is one chosen; if not, the average of those with any of some traits. */
+    void show(Organism chosen, Simulation simulation, Set<Trait> traits) {
         GraphicsContext pen = canvas.getGraphicsContext2D();
         pen.setFill(Theme.PANEL);
         pen.fillRect(0, 0, WIDTH, HEIGHT);
         if (chosen != null) {
             showOne(pen, chosen, simulation.getTick());
         } else {
-            showAverages(pen, simulation);
+            showAverages(pen, simulation, traits);
         }
         for (Action action : Action.ALL) {
             double x = action.ordinal() % 4 * 88;
@@ -138,7 +139,7 @@ final class Inspector extends Pane {
     /** What it is, in words. */
     static String describe(Genome genome) {
         if (genome.isCarnivore()) {
-            return genome.isHunter() ? "Hunter" : "Scavenger";
+            return genome.isHunter() ? "Hunter" : genome.count(Action.ATTACK) > 0 ? "Scavenger that attacks" : "Scavenger";
         }
         Food pasture = genome.getPasture();
         return genome.getDiet(pasture.ordinal()) < 0.6f * (1 - genome.getMeat()) ? "Herbivore of any plant"
@@ -148,11 +149,14 @@ final class Inspector extends Pane {
     // ---- Everybody --------------------------------------------------------------------------
 
     /** The average chain of each stimulus, herbivores above and carnivores below. */
-    private static void showAverages(GraphicsContext pen, Simulation simulation) {
+    private static void showAverages(GraphicsContext pen, Simulation simulation, Set<Trait> traits) {
         double[][][] genes = new double[2][Stimulus.COUNT][Action.COUNT];
         double[][] diet = new double[2][Food.COUNT];
         int[] heads = new int[2];
         for (Organism o : simulation.getOrganisms()) {
+            if (!Trait.isInAny(traits, o.genome)) {
+                continue;
+            }
             int kind = o.genome.isCarnivore() ? 1 : 0;
             heads[kind]++;
             for (Food food : Food.ALL) {
@@ -178,6 +182,10 @@ final class Inspector extends Pane {
         mark(pen, 1, 84, 22);
         Theme.write(pen, "carnivores", 90, 31, Theme.SMALL, Theme.SOFT);
 
+        String who = traits.size() == 1 ? traits.iterator().next().label.toLowerCase(Locale.ROOT) : "chosen bacteria";
+        Theme.write(pen, traits.isEmpty() ? "choose a box above" : String.format(Locale.ROOT, "of %,d %s", heads[0] + heads[1], who),
+                188, 31, Theme.SMALL, Theme.TEXT);
+
         double y = 42;
         Theme.write(pen, "diet", 0, y + 15, Theme.SMALL, Theme.SOFT);
         for (int kind = 0; kind < 2; kind++) {
@@ -196,6 +204,7 @@ final class Inspector extends Pane {
         }
         String[] lines = { "Click a bacterium to follow it and see its genes at work; x1/8 helps.",
                 "Wheel: zoom.  Drag: move.  Double click: the whole world.",
+                "Boxes above: click for curve and genes, point to see only those.",
                 "Space: pause.  Right arrow: one tick.  1 2: colours.  M: meteorite." };
         for (int i = 0; i < lines.length; i++) {
             Theme.write(pen, lines[i], 0, y + 24 + 17 * i, Theme.SMALL, Theme.SOFT);
@@ -210,9 +219,12 @@ final class Inspector extends Pane {
     /** A bar of averages one after another, coloured as foods or, if there are none, as actions. */
     private static void stack(GraphicsContext pen, double[] sums, int heads, double unit, double y, int kind,
             int foods) {
+        if (heads == 0) {
+            return;
+        }
         mark(pen, kind, LABELS, y);
         double x = LABELS;
-        for (int i = 0; i < sums.length && heads > 0; i++) {
+        for (int i = 0; i < sums.length; i++) {
             double part = sums[i] / heads * unit;
             pen.setFill(Theme.color(foods > 0 ? Food.ALL[i].rgb : Action.ALL[i].rgb));
             pen.fillRect(x, y, Math.max(0, part - 0.5), 10);

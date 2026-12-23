@@ -26,10 +26,15 @@ final class Painter {
     /** Old plants turn to straw. */
     private static final int STRAW = 0x6A5A48;
     private static final int MANURE = 0x3A2618;
-    private static final int CARRION = 0x8A2A34;
+    private static final int CARRION = 0x7D3A5C;
+    /** A carnivore that only looks for the dead, and one that has all it takes to kill. */
+    private static final int SCAVENGER = 0xA9672F;
+    private static final int KILLER = 0xFF2A2A;
+    /** Herbivores of one plant, of the two others when one is missing (green and blue, yellow and blue, yellow and green), and of all. */
+    private static final int[] PURE = { 0xFFC61A, 0x35D04A, 0x3F7BFF };
+    private static final int[] BLEND = { 0x22DCDC, 0xD070F0, 0xB4F02A };
+    private static final int WHITE = 0xF4F4F4;
     private static final float RADIUS = 1.15f;
-    /** Genes of ADVANCE it takes to grow a flagellum; the ancestor has fewer. */
-    static final int FLAGELLUM = 6;
     private static final int SPIKE = 0xF4EFE0;
     /** Plants by how green they look: the last leaves hardly show. */
     private static final int[] LUSH = new int[World.PLANT_MAX + 1];
@@ -51,6 +56,8 @@ final class Painter {
     float zoom = 2;
     Mode mode = Mode.DIET;
     Organism selected;
+    /** If there is one, who does not have it is dimmed. */
+    Trait highlight;
 
     void resize(int width, int height) {
         this.width = width;
@@ -155,7 +162,8 @@ final class Painter {
                 float px = x + i * world.width * zoom;
                 float py = y + j * world.height * zoom;
                 if (px > -margin && py > low - margin && px < width + margin && py < high + margin) {
-                    draw(o, px, py, zoom, color(o), 1, simulation.getTick(), low, high);
+                    float strength = highlight == null || highlight.isIn(o.genome) ? 1 : 0.15f;
+                    draw(o, px, py, zoom, color(o), strength, simulation.getTick(), low, high);
                 }
             }
         }
@@ -172,40 +180,48 @@ final class Painter {
         };
     }
 
-    /** Red for a carnivore; for a herbivore, that of its plants, with the favourite counting more than its share. */
+    /**
+     * The colour is the genome. A carnivore is brown, and turns red with its genes of attack: little with the first,
+     * all with the fourth. A herbivore has the colour of its plant, or one halfway between those of two, and it is
+     * white only when it eats all three alike.
+     */
     static int dietColor(Genome genome) {
         if (genome.isCarnivore()) {
-            return Food.MEAT.rgb;
+            float fierceness = genome.getFierceness();
+            return mix(SCAVENGER, KILLER, (int) (256 * fierceness * fierceness));
         }
-        float red = 0;
-        float green = 0;
-        float blue = 0;
-        float sum = 0;
-        for (int plant = 0; plant < Food.PLANTS; plant++) {
-            Food food = Food.ALL[plant];
-            float weight = genome.getDiet(food.ordinal());
-            weight *= weight;
-            sum += weight;
-            red += weight * (food.rgb >> 16 & 0xFF);
-            green += weight * (food.rgb >> 8 & 0xFF);
-            blue += weight * (food.rgb & 0xFF);
+        int least = 0;
+        for (int plant = 1; plant < Food.PLANTS; plant++) {
+            least = genome.getDiet(plant) < genome.getDiet(least) ? plant : least;
         }
-        return Math.round(red / sum) << 16 | Math.round(green / sum) << 8 | Math.round(blue / sum);
+        // What is left of the other two once the part common to all three is taken away.
+        float common = genome.getDiet(least);
+        int one = (least + 1) % Food.PLANTS;
+        int other = (least + 2) % Food.PLANTS;
+        float first = genome.getDiet(one) - common;
+        float second = genome.getDiet(other) - common;
+        if (first + second < 1e-4f) {
+            return WHITE;
+        }
+        int main = first > second ? one : other;
+        int color = mix(PURE[main], BLEND[least], (int) (512 * Math.min(first, second) / (first + second)));
+        float evenness = 3 * common / (1 - genome.getMeat());
+        return mix(color, WHITE, (int) (256 * evenness * evenness * evenness));
     }
 
     /**
      * A capsule with a bright wall and an inside that empties with the reserve. Meat eaters have a
-     * heavier head and a thin tail, only those with enough ADVANCE genes have a flagellum, longer the more
+     * heavier head and a thin tail, the more so the fiercer, only those with enough ADVANCE genes have a flagellum, longer the more
      * they have, and genes of defence cover the wall with spikes, and those
      * of smell give it two antennae: the shape tells the life.
      */
     private void draw(Organism o, float x, float y, float scale, int color, float strength, long tick, int low,
             int high) {
-        float meat = o.body.isCarnivore() ? 1 : 0;
+        float meat = o.body.isCarnivore() ? 0.4f + 0.8f * o.body.getFierceness() : 0;
         float radius = RADIUS * scale;
         float half = o.getLength() * scale / 2 - radius;
         float full = o.getFullness();
-        if (o.body.getThrust() >= FLAGELLUM) {
+        if (o.body.hasFlagellum()) {
             drawFlagellum(o, x - o.cos * half, y - o.sin * half, scale, color, strength * 0.75f, tick, low, high);
         }
         if (o.body.getSmell() > 0) {
@@ -217,7 +233,7 @@ final class Painter {
         int inside = mix(0x0A0C12, color, (int) (60 + 150 * full));
         int bright = mix(color, 0xFFFFFF, 60);
         float wall = Math.max(1, 0.32f * scale);
-        float reach = radius * 1.45f + spike + 1;
+        float reach = radius * 1.55f + spike + 1;
         int fromX = Math.max(0, (int) (x - Math.abs(o.cos) * half - reach));
         int toX = Math.min(width - 1, (int) (x + Math.abs(o.cos) * half + reach));
         int fromY = Math.max(low, (int) (y - Math.abs(o.sin) * half - reach));
@@ -285,7 +301,7 @@ final class Painter {
 
     private void drawFlagellum(Organism o, float x, float y, float scale, int color, float strength, long tick,
             int low, int high) {
-        float length = (3 + Math.min(7, 0.7f * (o.body.getThrust() - FLAGELLUM))) * scale;
+        float length = (3 + Math.min(7, 0.7f * (o.body.getThrust() - Genome.FLAGELLUM))) * scale;
         float thickness = Math.max(0.7f, 0.17f * scale);
         float step = Math.max(0.7f, thickness * 0.8f);
         // The beat follows the clock and the pace, so it stops with the world.
