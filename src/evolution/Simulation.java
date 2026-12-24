@@ -52,14 +52,14 @@ final class Simulation {
     private static final int MAX_RINGS = 3;
     /** How strong a food must smell to be felt. What is not felt is not eaten: grass is grazed down to this. */
     private static final float PLANT_SCENT = 0.08f;
-    /** Each gene of smell halves that for plants, and takes this part off the bites of fully grown ones. */
-    private static final float FINE_MOUTH = 0.1f;
+    /** Each gene of smell halves that for plants, and wastes this part of what is eaten of fully grown ones. */
+    private static final float FINE_GUT = 0.15f;
     /** Plant from which a stalk starts to be tough, and at which it is fully grown. */
-    private static final int TENDER = 200;
-    private static final int TOUGH = 600;
+    static final int TENDER = 200;
+    static final int TOUGH = 600;
     private static final float MEAT_SCENT = 0.10f;
 
-    /** What a body must digest of a food to count on it, and to bite it: a plant nobody can eat grows in peace. */
+    /** What a body must digest of a food to count on it: with none of those at hand, there is nothing here. */
     private static final float EDIBLE = 0.25f;
 
     private static final float REACH = 6;
@@ -392,7 +392,7 @@ final class Simulation {
     private boolean hasBite(Organism o) {
         for (int i = 0; i < MOUTH * MOUTH; i++) {
             int cell = world.cell((int) o.x + i % MOUTH - MOUTH / 2, (int) o.y + i / MOUTH - MOUTH / 2);
-            if (world.getPlant(cell) > 0 && o.body.getDigestion(world.getSpecies(cell)) >= EDIBLE
+            if (world.getPlant(cell) > 0 && o.body.getDigestion(world.getSpecies(cell)) > 0
                     || world.getMeat(cell) > 0 && o.body.getDigestion(Food.MEAT.ordinal()) >= EDIBLE) {
                 return true;
             }
@@ -405,20 +405,23 @@ final class Simulation {
         return false;
     }
 
-    /** Takes from each of the cells in reach as much of each food as its diet is made for. */
+    /**
+     * Takes from each of the cells in reach as much of each food as its diet is made for. That is also the chance of
+     * biting each plant, so those it is hardly made for are left almost alone, and grow.
+     */
     private void eat(Organism o) {
         float share = o.body.hasFlagellum() ? FLAGELLUM_KEPT : 1;
         for (int i = 0; i < MOUTH * MOUTH; i++) {
             int cell = world.cell((int) o.x + i % MOUTH - MOUTH / 2, (int) o.y + i / MOUTH - MOUTH / 2);
             int room = Organism.RESERVE_MAX - o.reserve;
             float tough = Math.max(0, Math.min(1, (world.getPlant(cell) - TENDER) / (float) (TOUGH - TENDER)));
-            float mouth = Math.max(0, 1 - FINE_MOUTH * o.body.getSmell() * tough);
+            float gut = Math.max(0, 1 - FINE_GUT * o.body.getSmell() * tough);
             float fit = o.body.getDigestion(world.getSpecies(cell));
-            int bite = fit < EDIBLE ? 0 : Math.round(GRAZE_BITE * mouth * fit);
+            int bite = dice.unit() >= fit ? 0 : Math.round(GRAZE_BITE * fit);
             int grass = world.graze(cell, Math.min(room, bite));
             bite = Math.round(MEAT_BITE * o.body.getDigestion(Food.MEAT.ordinal()));
             int flesh = world.takeMeat(cell, Math.min(room - grass, bite));
-            int kept = dice.round(share * (PLANT_KEPT * grass + MEAT_KEPT * flesh));
+            int kept = dice.round(share * (PLANT_KEPT * gut * grass + MEAT_KEPT * flesh));
             o.reserve += kept;
             world.addSoil(cell, grass + flesh - kept);
             for (int kind = 0; o.body.eatsSeeds() && kind < Food.PLANTS; kind++) {

@@ -33,7 +33,7 @@ en todas partes (así era antes) nadie estallaba ni se hundía. Cada celda se vi
   hierba de alrededor. No siembra: comida entera antes de madurar, no deja nada.
 - **Madura**: sigue creciendo y, una de cada tres visitas, deja una semilla alrededor: la mayoría a menos de
   cinco celdas y alguna hasta diez. De esa distancia depende lo deprisa que un pasto invade a otro.
-- **Vieja**: pasados entre 1300 y 2700 ticks deja de sembrar y crecer, se vuelve pajiza y pierde el 12 % por
+- **Vieja**: pasados entre 1300 y 2700 ticks deja de sembrar y crecer, se vuelve parda y pierde el 12 % por
   visita, que vuelve al suelo, hasta morir.
 - **Abono**: la carne no ayuda a nadie mientras es carne. En cada visita un 1,2 % se vuelve abono, y con él la hierba
   crece hasta cuatro veces más deprisa, brota enseguida y nace más grande. Cada visita se pierde un 2 % del
@@ -75,16 +75,20 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
 
 - Todo va deprisa: un bocado limpia 5 x 5 celdas y con dos o tres hay para un hijo, que sale en cualquier dirección. De
   ahí los estallidos radiales. Viven unos 150 ticks de media.
-- Nadie muerde una planta de la que digiere menos de 0,25. Las islas del color que nadie sabe comer crecen en paz hasta
-  que aparece un linaje que sí sabe.
+- Cada planta al alcance se muerde con una probabilidad igual a lo que se digiere de ella, y de eso también depende el
+  tamaño del bocado (como en `evolution`). Con poca afinidad se come algo, pero las islas de ese color casi no se
+  tocan y crecen hasta que aparece un linaje que las aprovecha. Con una barrera fija el mundo oscilaba menos (43 %
+  de media en seis semillas, contra 65 %) y las dietas eran más mezcladas (pureza 0,63 contra 0,79).
 - Para dividirse hacen falta 2600 de reserva. Con pareja que pueda pagar la mitad, el hijo es de las dos
   y pagan a medias; si no, es una copia con mutaciones. Sin ese reparto el sexo se perdía.
 - Hay escasez: se aprovecha la mitad de la planta y tres cuartos de la carne, y comer cuesta 24, así que
   rebuscar donde casi no queda nada sale a pérdidas. Donde no hay nada que morder no se muerde ni se paga. Aprovechar menos de la planta no trae más muertes
   sino menos bacterias, más hierba y ningún cazador: con 0,42 ya hay mundos que casi se apagan.
 - Lo que no se huele no se come. Sin genes de olfato se huele la hierba desde el 8 % de lo que cabe, y cada gen
-  baja ese límite a la mitad: con dos o más apuran una zona. A cambio, cada uno quita un 10 % del bocado a los
-  tallos crecidos (600 o más; por debajo de 200, nada). Además cada gen huele 7 celdas más lejos, hasta 28: es lo que lleva de una isla a otra.
+  baja ese límite a la mitad: con dos o más apuran una zona. A cambio, cada uno desperdicia un 15 % de lo
+  que se come de las plantas crecidas (600 o más; por debajo de 200, nada): lo pierde, no lo deja para luego. Con un 15 %
+  tienen dos o más genes de olfato un 15 % de las herbívoras (de 3 a 32 en ocho semillas); con un 20 %, un 11 %, que es
+  lo que da el azar. Además cada gen huele 7 celdas más lejos, hasta 28: es lo que lleva de una isla a otra.
   Con dos o más encuentran también las semillas y se las comen: donde pasan no rebrota nada.
 - Una carnívora gasta en reposo 4 por tick y una herbívora 10: entre presa y presa pasa mucho tiempo.
 - Un ataque arranca reserva: dos tercios los traga quien ataca y el resto cae al suelo como carne, para
@@ -93,12 +97,21 @@ Once cadenas de longitud libre (0 a 30): una de órdenes por estímulo, una del 
   cambio vivir cuesta 3 más por tick (sobre 10) y cada avance 5 más (sobre 14).
 - Envejecer encarece vivir.
 
+## Lo que se ve en el suelo
+
+- Planta crecida (600 o más): color entero. Corta (200 o menos): pálida. Entre medias, mezcla. Vieja: oscura y parda.
+- Semillas sin planta: un tinte muy tenue de su color. Sin planta ni semillas: negro.
+- Encima se ven el abono, pardo muy oscuro, y la carne, morada.
+
 ## Lo que se ve en el cuerpo
 
 - Flagelo: solo con 12 o más genes de avance en cadenas que pueda sentir, y más largo cuantos más tenga. La antepasada
   tiene 6. Con él vivir y avanzar cuestan un 20 % menos y se aprovecha un 20 % menos de cada comida: sirve para cruzar
   el vacío, no para quedarse a pastar. En cuatro semillas lo lleva de un 42 a un 80 % de las herbívoras, y sin selección
   un 1 % como mucho; con el umbral en 7 lo tenían casi todas sin que les costase nada.
+- Pinchos y antenas: con un solo gen casi no se ven, porque uno suelto sale por azar tanto como por selección (30-55 % de
+  las herbívoras en mundos neutros). Con dos (5-16 % por azar) empiezan a verse y se cuentan en el panel, y crecen hasta
+  los cinco o seis genes.
 - Pinchos en el borde: genes de defensa, más largos cuantos más tenga. Mudos en una carnívora: nadie la muerde.
 - Dos antenas: herbívora con genes de olfato, más largas cuantos más tenga. En una carnívora están mudos.
 - Color de una herbívora: el de su planta. Si come de dos, uno intermedio: lima (amarillo y verde), cian (verde y azul)
@@ -119,7 +132,7 @@ el mundo solo brillan ellas.
 `Headless <semilla> <ticks> neutral` corre un mundo donde los genes se heredan y mutan pero no hacen
 nada. Es la vara de medir: lo que pase igual en él no es selección. `measure.ps1` compara los dos.
 Con tres semillas, a los 8000 ticks los mundos con selección tenían de 28 a 37 genes por bacteria y los neutros de 24 a
-25,5. Las dietas ya no acaban puras: donde las islas son pocas y lejanas, sale a cuenta comer de varias.
+25,5. Las dietas acaban menos puras que cuando había hierba en todas partes (0,8): sale a cuenta comer de varias.
 
 En diez semillas, de 10000 a 20000 ticks, la población osciló entre un 57 y un 107 % de su media (antes, un 30 %). Uno de
 los mundos se vació y volvió a empezar con el viento.

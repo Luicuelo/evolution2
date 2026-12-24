@@ -9,9 +9,11 @@ enum Trait {
     SCAVENGER("Scavengers", 0xC98545, genome -> genome.isCarnivore() && !genome.isHunter()),
     HUNTER("Hunters", 0xFF4040, Genome::isHunter),
     FLAGELLATED("Flagellated", 0x4CC9F0, Genome::hasFlagellum),
-    DEFENDED("Defended", 0xF4EFE0, genome -> genome.getDefence() > 0),
-    SMELLER("Smellers", 0xC79BF2, genome -> genome.getSmell() > 0);
+    DEFENDED("Defended", 0xF4EFE0, genome -> genome.getDefence() >= Trait.TELLING),
+    SMELLER("Smellers", 0xC79BF2, genome -> genome.getSmell() >= Trait.TELLING);
 
+    /** Genes of the body it takes to be counted: a single one is as common where genes do nothing. */
+    static final int TELLING = 2;
     static final Trait[] ALL = values();
     static final int COUNT = ALL.length;
 

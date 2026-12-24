@@ -525,11 +525,17 @@ final class Checks {
                         && Genome.ancestor(Food.YELLOW).getThrust() < Genome.FLAGELLUM);
     }
 
+    private static double getSaturation(int color) {
+        int[] parts = { color >> 16 & 255, color >> 8 & 255, color & 255 };
+        Arrays.sort(parts);
+        return (parts[2] - parts[0]) / (double) parts[2];
+    }
+
     /** Who smells better finds the last leaves, and the seeds, and gets less of the grown stalks. */
     private static void noses() {
         String[] bodies = { "YYYY yellow:EA", "YYYY body:SM yellow:EA", "YYYY body:SM,SM yellow:EA" };
-        // Plants left per cell: hardly any, some, all, and none but with seeds.
-        int[] levels = { 30, 60, World.PLANT_MAX, 0 };
+        // Plants left per cell: hardly any, some, all, none but with seeds, and short grass.
+        int[] levels = { 30, 60, World.PLANT_MAX, 0, 150 };
         int[][] left = new int[levels.length][3];
         for (int level = 0; level < levels.length; level++) {
             for (int i = 0; i < 3; i++) {
@@ -565,6 +571,12 @@ final class Checks {
         check("the last leaves are for who can smell them " + Arrays.deepToString(left),
                 left[0][0] == left[0][1] && left[0][2] > left[0][0] && left[1][1] > left[1][0]);
         check("and grown stalks for who cannot", left[2][0] > left[2][1] && left[2][1] > left[2][2]);
+        check("short grass feeds the three alike", left[4][0] > 1000 && Math.abs(left[4][0] - left[4][2]) < 0.1 * (left[4][0] - 1000));
+        boolean pale = true;
+        for (int kind = 0; kind < Food.PLANTS; kind++) {
+            pale &= getSaturation(Painter.getLeaf(kind, 100)) < 0.5 * getSaturation(Painter.getLeaf(kind, 600));
+        }
+        check("short plants are pale and grown ones in full colour", pale);
         check("two genes of smell find and eat seeds, one does not", left[3][2] > left[3][1] + 20);
         check("smell is silent in a carnivore", Genome.read("MMMM body:SM").getSmell() == 0);
     }
@@ -652,6 +664,24 @@ final class Checks {
         run(world, Simulation.TURN_TICKS);
         check("nobody bites a plant it cannot digest", ground.getPlant(ground.cell(x, y)) > 0
                 && other.reserve == 2000 - Simulation.TURN_TICKS * 10);
+        // A hundred bacteria far from each other take one bite each of a yellow meadow.
+        double[] gains = new double[3];
+        String[] diets = { "YYYY", "YYGG", "YGGG" };
+        for (int i = 0; i < 3; i++) {
+            Simulation meadow = empty(5);
+            int eaters = 0;
+            for (int cell = 0; cell < ground.width * ground.height && eaters < 100; cell += 8) {
+                if (cell / ground.width % 32 == 0 && isYellow(meadow.world, cell)) {
+                    put(meadow, ++eaters, Genome.read(diets[i] + " yellow:EA"), cell % ground.width + 16, cell / ground.width + 16, 500);
+                }
+            }
+            run(meadow, Simulation.TURN_TICKS);
+            for (Organism o : meadow.getOrganisms()) {
+                gains[i] += (o.reserve - 500.0) / eaters;
+            }
+        }
+        check(String.format("a plant it is less made for it eats too, but less (%.0f, %.0f, %.0f)", gains[0], gains[1], gains[2]),
+                gains[0] > 2 * gains[1] && gains[1] > 2 * gains[2] && gains[2] > -140);
         world.getOrganisms().clear();
         long meat = ground.getTotal(Food.MEAT);
         put(world, 2, Genome.read("MMMM"), x, y, 1000);
@@ -666,13 +696,13 @@ final class Checks {
     /** Everybody is of one of the three first traits, and of the others if it shows. */
     private static void traits() {
         Simulation world = empty(5);
-        String[] lives = { "YYYY", "YYYY body:SM,DF", "MMMM prey:AT,AT,AT,AT body:SM", "MMMM prey:AT", "YYYY nothing:" + "AD,".repeat(11) + "AD",
+        String[] lives = { "YYYY", "YYYY body:SM,SM,DF,DF", "YYYY body:SM,DF", "MMMM prey:AT,AT,AT,AT body:SM", "MMMM prey:AT", "YYYY nothing:" + "AD,".repeat(11) + "AD",
                 "MMMM yellow:" + "AD,".repeat(11) + "AD", "MMMM body:DF,DF" };
         for (int i = 0; i < lives.length; i++) {
             put(world, i + 1, Genome.read(lives[i]), 100 + 20 * i, 100, 2000);
         }
         check("each way of life is counted, but not by silent genes " + Arrays.toString(Trait.count(world)),
-                Arrays.equals(Trait.count(world), new int[] { 3, 3, 1, 1, 1, 1 }));
+                Arrays.equals(Trait.count(world), new int[] { 4, 3, 1, 1, 1, 1 }));
         long some = world.getOrganisms().stream()
                 .filter(o -> Trait.isInAny(EnumSet.of(Trait.HUNTER, Trait.SMELLER), o.genome)).count();
         check("with several chosen, whoever is in any of them counts once", some == 2
@@ -700,6 +730,8 @@ final class Checks {
         }
         check("a flagellum makes living and moving cheaper (" + idle[1] + " left against " + idle[0] + ")", idle[1] > idle[0] + 50);
         check("and meals poorer (" + fed[1] + " against " + fed[0] + ")", fed[1] < fed[0] - 100);
+        check("one gene of the body hardly shows, and two begin to",
+                Painter.getShow(1) < 0.1 && Painter.getShow(2) > 0.2 && Painter.getShow(5) > 2 * Painter.getShow(2));
         check("spikes are silent in a carnivore", Genome.read("MMMM body:DF,DF").getDefence() == 0);
     }
 

@@ -19,13 +19,15 @@ final class Painter {
         }
     }
 
-    /** Bare ground, and what the seeds of each plant tint it with: hardly a hint, for the plants to stand out. */
-    private static final int BARE = 0x08080A;
-    private static final int[] SOWN = { 0x1B1509, 0x0B1B0F, 0x0C1426 };
-    private static final int[] PASTURE = { 0xBE9626, 0x36A64A, 0x3F78E0 };
-    /** Old plants turn to straw. */
-    private static final int STRAW = 0x6A5A48;
-    private static final int MANURE = 0x3A2618;
+    /** With neither plants nor seeds the ground is black. */
+    private static final int BARE = 0x050506;
+    /** Of each plant: its seeds in bare ground, faint; short, pale; and grown up, in full colour. */
+    private static final int[] SOWN = { 0x4A4430, 0x2E4634, 0x323B52 };
+    private static final int[] SHORT = { 0xA89C78, 0x7C9C82, 0x8492B4 };
+    private static final int[] PASTURE = { 0xD9A410, 0x1FAE3C, 0x2C68F0 };
+    /** Old plants wither: they get dark, not pale. */
+    private static final int STRAW = 0x46382A;
+    private static final int MANURE = 0x24180F;
     private static final int CARRION = 0x7D3A5C;
     /** A carnivore that only looks for the dead, and one that has all it takes to kill. */
     private static final int SCAVENGER = 0xA9672F;
@@ -36,15 +38,6 @@ final class Painter {
     private static final int WHITE = 0xF4F4F4;
     private static final float RADIUS = 1.15f;
     private static final int SPIKE = 0xF4EFE0;
-    /** Plants by how green they look: the last leaves hardly show. */
-    private static final int[] LUSH = new int[World.PLANT_MAX + 1];
-
-    static {
-        for (int mass = 0; mass < LUSH.length; mass++) {
-            LUSH[mass] = (int) Math.round(256 * Math.pow(mass / (double) World.PLANT_MAX, 0.6));
-        }
-    }
-
     private int width;
     private int height;
     private int[] pixels = {};
@@ -89,6 +82,12 @@ final class Painter {
 
     // ---- The ground -------------------------------------------------------------------------
 
+    /** Pale while it is short, in full colour once it is grown: the same heights that matter to a fine nose. */
+    static int getLeaf(int kind, int mass) {
+        int height = 256 * (mass - Simulation.TENDER) / (Simulation.TOUGH - Simulation.TENDER);
+        return mix(SHORT[kind], PASTURE[kind], Math.max(0, Math.min(256, height)));
+    }
+
     private void paintGround(World world) {
         if (ground.length != world.width * world.height) {
             ground = new int[world.width * world.height];
@@ -97,13 +96,14 @@ final class Painter {
             for (int cell = y * world.width; cell < (y + 1) * world.width; cell++) {
                 int color = BARE;
                 for (int kind = 0; kind < Food.PLANTS; kind++) {
-                    color = mix(color, SOWN[kind], Math.min(256, 50 * world.getSeeds(cell, kind)));
+                    color = mix(color, SOWN[kind], Math.min(256, 90 * world.getSeeds(cell, kind)));
                 }
                 color = mix(color, MANURE, Math.min(200, 2 * world.getManure(cell)));
                 int mass = world.getPlant(cell);
                 if (mass > 0) {
-                    int leaf = PASTURE[world.getSpecies(cell)];
-                    color = mix(color, world.isOld(cell) ? mix(leaf, STRAW, 160) : leaf, LUSH[mass]);
+                    int kind = world.getSpecies(cell);
+                    int leaf = getLeaf(kind, mass);
+                    color = mix(color, world.isOld(cell) ? mix(leaf, STRAW, 160) : leaf, Math.min(256, 100 + 3 * mass));
                 }
                 ground[cell] = mix(color, CARRION, Math.min(200, world.getMeat(cell)));
             }
@@ -228,7 +228,7 @@ final class Painter {
             drawAntennae(o, x + o.cos * half, y + o.sin * half, scale, mix(color, 0xFFFFFF, 110), strength, tick, low, high);
         }
         int defence = o.body.getDefence();
-        float spike = defence == 0 ? 0 : radius * Math.min(1.1f, 0.4f + 0.14f * defence);
+        float spike = 1.1f * radius * getShow(defence);
 
         int inside = mix(0x0A0C12, color, (int) (60 + 150 * full));
         int bright = mix(color, 0xFFFFFF, 60);
@@ -261,12 +261,17 @@ final class Painter {
                     shade = detail(shade, color, dx * o.cos + dy * o.sin, dy * o.cos - dx * o.sin, radius, half);
                 }
                 if (spike > 0) {
-                    shade = mix(shade, SPIKE, (int) (220 * Math.max(0, Math.min(1, distance - edge + 0.5f))));
+                    shade = mix(shade, SPIKE, (int) ((defence == 1 ? 60 : 220) * Math.max(0, Math.min(1, distance - edge + 0.5f))));
                 }
                 int pixel = py * width + px;
                 pixels[pixel] = 0xFF000000 | mix(pixels[pixel], shade, (int) (256 * cover * strength));
             }
         }
+    }
+
+    /** How much some genes of the body show, up to 1: one may be there by chance, so it hardly does; two begin to. */
+    static float getShow(int genes) {
+        return genes == 0 ? 0 : genes == 1 ? 0.04f : Math.min(1, 0.24f + 0.2f * (genes - 2));
     }
 
     /** How far out of the wall a spike reaches at a place, from 0 between two of them to 1 at the point of one. */
@@ -318,7 +323,9 @@ final class Painter {
     /** Two curved feelers with a knob, on both sides of the head: the finer the smell, the longer. */
     private void drawAntennae(Organism o, float x, float y, float scale, int color, float strength, long tick,
             int low, int high) {
-        float length = Math.min(3.4f, 1.8f + 0.4f * o.body.getSmell()) * scale;
+        float show = getShow(o.body.getSmell());
+        float length = (0.5f + 2.9f * show) * scale;
+        strength *= 0.2f + 0.8f * Math.min(1, 2 * show);
         float thickness = Math.max(0.6f, 0.13f * scale);
         float step = Math.max(0.6f, thickness * 0.8f);
         for (int side = -1; side <= 1; side += 2) {
@@ -332,7 +339,7 @@ final class Painter {
                 px += step * (float) Math.cos(bend);
                 py += step * (float) Math.sin(bend);
             }
-            dot(px, py, Math.max(0.9f, 0.3f * scale), color, strength, low, high);
+            dot(px, py, Math.max(0.9f, 0.3f * scale) * Math.min(1, 0.4f + show), color, strength, low, high);
         }
     }
 
