@@ -109,12 +109,12 @@ public final class Checks {
             Organism victim = put(cells, simulation, genome(0, "PREDATOR:AD" + (genes == 0 ? "" : " BODY:DF" + ",DF".repeat(genes - 1))), 51, 50);
             turn(cells, simulation);
             victims[genes] = 255 - 2 - 0.48f * genes - victim.getEnergy();
-            hunters[genes] = 255 - 2 - 10 - hunter.getEnergy();
+            hunters[genes] = 255 - 2 - 14 - hunter.getEnergy();
         }
-        check("each gene of defence halves the wound " + Arrays.toString(victims),
-                near(victims[0], 120) && near(victims[1], 60) && near(victims[2], 30) && near(victims[3], 15));
+        check("each gene of defence leaves 40 in a hundred of the wound " + Arrays.toString(victims),
+                near(victims[0], 120) && near(victims[1], 48) && near(victims[2], 19.2f) && near(victims[3], 7.68f));
         check("and hurts who attacks " + Arrays.toString(hunters),
-                near(hunters[0], 0) && near(hunters[1], 2.4f) && near(hunters[2], 4.8f) && near(hunters[3], 7.2f));
+                near(hunters[0], 0) && near(hunters[1], 3) && near(hunters[2], 6) && near(hunters[3], 9));
 
         float[] left = new float[3];
         String[] chains = { "NONE:AD,AD", "NONE:AD,AD BODY:DF,DF", "NONE:AD,AD BODY:DF,DF" };
@@ -170,12 +170,12 @@ public final class Checks {
                         && near(wounds[5], 0));
         float[] defended = { wound(3, 0, 1), wound(3, 0, 2), wound(4, 1, 2) };
         check("and defence works among carnivores too " + Arrays.toString(defended),
-                near(defended[0], 120) && near(defended[1], 60) && near(defended[2], 60));
+                near(defended[0], 96) && near(defended[1], 38.4f) && near(defended[2], 38.4f));
 
         // Four attacks, on: a herbivore in reach, which dies of the third, one only in sight, a carnivore it can hurt, one it cannot.
         float[] costs = { cost(0, 2, 0), cost(0, 4, 0), cost(10, 2, 0), cost(10, 2, 3) };
         check("an attack is paid for if there is anybody to hurt in reach " + Arrays.toString(costs),
-                near(costs[0], 30) && near(costs[1], 0) && near(costs[2], 40) && near(costs[3], 0));
+                near(costs[0], 42) && near(costs[1], 0) && near(costs[2], 56) && near(costs[3], 0));
 
         CellGrid cells = new CellGrid(100, 100);
         Simulation simulation = new Simulation(new Random(1));
@@ -232,12 +232,18 @@ public final class Checks {
         int[] smeller = mown(2);
         check("everybody eats straw and the grown " + Arrays.toString(plain) + " " + Arrays.toString(smeller),
                 plain[0] > 5 && plain[1] > 20 && smeller[0] > 5 && smeller[1] > 20);
-        float[] two = straw(2);
-        float[] five = straw(5);
-        float[] none = straw(0);
-        check("who does not smell gets a quarter of straw " + Arrays.toString(none), Math.abs(none[0] - two[0] / 4) < 3);
+        float[] two = single(2, 45);
+        float[] five = single(5, 45);
+        float[] none = single(0, 45);
+        check("who does not smell gets an eighth of what a smeller gets of straw " + Arrays.toString(none), Math.abs(none[0] - two[0] / 8) < 1);
         check("and nothing of it is wasted, whatever the genes of smell " + Arrays.toString(two) + " " + Arrays.toString(five),
-                two[0] > 5 && Math.abs(two[0] - 0.8925f * two[1]) < 3 && near(two[0], five[0]));
+                two[0] > 5 && Math.abs(two[0] - 2 * 0.8925f * two[1]) < 1 && near(two[0], five[0]));
+        float[] young2 = single(2, 200);
+        float[] grown0 = single(0, 80);
+        float[] grown2 = single(2, 80);
+        check("young plants feed 1.5 times the life they have spent, and the grown ones by what is left " + Arrays.toString(young2) + " " + Arrays.toString(grown0) + " " + Arrays.toString(grown2),
+                Math.abs(young2[0] - 1.5f * 0.8925f * (255 - young2[1])) < 1 && Math.abs(grown0[0] - 0.8925f * grown0[1]) < 1
+                        && Math.abs(grown2[0] - 0.8f * 0.8925f * grown2[1]) < 1);
         boolean[] blind = feels(0);
         boolean[] nose = feels(2);
         check("and only who smells feels young plants, and everybody straw and the grown " + Arrays.toString(blind) + " " + Arrays.toString(nose),
@@ -270,24 +276,26 @@ public final class Checks {
         return eaten;
     }
 
-    /** What a bacterium with some genes of smell gets from a place with nothing but yellow straw, and the life there was. */
-    private static float[] straw(int smell) {
+    /** What a bacterium with some genes of smell gets from one yellow plant alone, the one nearest to a life, and that life. */
+    private static float[] single(int smell, int wanted) {
         CellGrid cells = new CellGrid(100, 100);
         Random random = new Random(5);
         for (int i = 0; i < 100; i++) {
             cells.grow(random);
         }
         int place = -1;
+        int life = 10000;
         for (int i = 0; i < 10000; i++) {
-            if (cells.isStraw(i % 100, i / 100) && cells.plantAt(i % 100, i / 100) == CellGrid.YELLOW) {
+            int here = cells.lifeAt(i % 100, i / 100);
+            if (cells.plantAt(i % 100, i / 100) == CellGrid.YELLOW && Math.abs(here - wanted) < Math.abs(life - wanted)) {
                 place = i;
-            } else {
-                cells.eat(i % 100, i / 100);
+                life = here;
             }
         }
-        int life = 0;
-        for (int i = 0; i < 25; i++) {
-            life += cells.lifeAt((place % 100 + i % 5 + 98) % 100, (place / 100 + i / 5 + 98) % 100);
+        for (int i = 0; i < 10000; i++) {
+            if (i != place) {
+                cells.eat(i % 100, i / 100);
+            }
         }
         Simulation simulation = new Simulation(new Random(1));
         Organism o = put(cells, simulation, genome(0, "PLANT:EA" + (smell == 0 ? "" : " BODY:SM" + ",SM".repeat(smell - 1))), place % 100, place / 100);

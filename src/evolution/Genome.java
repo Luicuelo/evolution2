@@ -303,7 +303,7 @@ final class Genome {
         /** Eat every plant around. */
         EAT("EA", 15),
         /** Attack every bacterium around: the share of carnivore is the chance of hurting each one. */
-        ATTACK("AT", 10),
+        ATTACK("AT", 14),
         /**
          * Split into a child: the young leaves with this plus the attempt, so the two together are
          * what a birth takes from the parent and nothing is made or destroyed.

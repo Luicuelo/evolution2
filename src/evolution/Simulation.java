@@ -104,19 +104,25 @@ final class Simulation {
     /** Share of the living cost that a flagellated bacterium pays: a fifth less. */
     private static final float FLAGELLUM_LIVING_SHARE = 0.8f;
     /**
-     * What each gene of defence does, besides halving the wounds: energy it takes away from whoever attacks, energy it
-     * costs to live a turn and energy it costs to advance. The damage is that of the defence of the branch intento-2 in the
-     * proportion it had there to an attack; the two costs are a fifth less than theirs since 2026-12-26.
+     * What each gene of defence does, besides leaving {@link #WOUND_LEFT} of each wound: energy it takes away from whoever attacks, energy it
+     * costs to live a turn and energy it costs to advance. The damage is a quarter more than that of the
+     * defence of the branch intento-2 in the proportion it had there to an attack; the two costs are a fifth less than theirs since 2026-12-26.
      */
-    private static final float SPIKE_DAMAGE = 2.4f;
+    private static final float SPIKE_DAMAGE = 3f;
     private static final float SPIKE_LIVING = 0.48f;
     private static final float SPIKE_MOVING = 0.56f;
+    /** Share of a wound that each gene of defence lets through: half until 2026-12-26. */
+    private static final float WOUND_LEFT = 0.4f;
     /**
      * Genes of attack a carnivore needs over those of another to take it for a herbivore. Only those beyond them hurt it.
      */
     private static final int RIVAL_MARGIN = 1;
     /** Genes of smell it takes to eat young plants, and to get the whole of straw. */
     static final int YOUNG_EATER = 2;
+    /** Times over the life they have spent that young plants feed. */
+    private static final float YOUNG_WORTH = 1.5f;
+    /** Times over the life it has left that straw feeds who has the genes of smell to eat young plants. */
+    private static final float SMELLER_STRAW = 2f;
     /** Share of the life of straw that feeds who does not smell. */
     private static final float STRAW_SHARE = 0.25f;
     /** Share of a grown plant that each gene of smell wastes. */
@@ -355,13 +361,13 @@ final class Simulation {
      * {@link #PLANT_WORTH} times over and meat {@link #MEAT_WORTH}, and the cell it leaves empty is
      * the mark the bacterium makes on the world.
      * Only a bacterium with {@link #YOUNG_EATER} genes of smell eats young plants, which feed by
-     * the life they have already spent. Straw feeds it by the life it has left, and the rest by only
+     * the life they have already spent, {@link #YOUNG_WORTH} times over. Straw feeds it {@link #SMELLER_STRAW} times the life it has left, and the rest by only
      * {@link #STRAW_SHARE} of it. Each gene of smell wastes a part of the grown ones, but nothing of straw.
      */
     private void eat(CellGrid cells, Organism bacterium) {
         int gain = 0;
         float gut = Math.max(0, 1 - FINE_GUT * bacterium.getSmell());
-        float strawGut = bacterium.getSmell() >= YOUNG_EATER ? 1 : STRAW_SHARE;
+        float strawGut = bacterium.getSmell() >= YOUNG_EATER ? SMELLER_STRAW : STRAW_SHARE;
         for (int offsetY = -FOOD_INFLUENCE; offsetY <= FOOD_INFLUENCE; offsetY++) {
             int y = wrap(bacterium.getY() + offsetY, cells.rows());
             for (int offsetX = -FOOD_INFLUENCE; offsetX <= FOOD_INFLUENCE; offsetX++) {
@@ -374,7 +380,7 @@ final class Simulation {
                     if (random.nextFloat() < affinity) {
                         int life = cells.eat(x, y);
                         // A young plant feeds by what it has lived, as if it grew: a newborn one, nothing.
-                        float food = young ? CellGrid.MAX_INTENSITY - life : life * (straw ? strawGut : gut);
+                        float food = young ? YOUNG_WORTH * (CellGrid.MAX_INTENSITY - life) : life * (straw ? strawGut : gut);
                         gain += Math.round(affinity * food * PLANT_WORTH);
                     }
                 }
@@ -400,7 +406,7 @@ final class Simulation {
      * eat it. A herbivore skips the attack: it does nothing and costs nothing, so an attack gene in
      * its genome does not tax it. A carnivore is hurt by another that takes it for a herbivore, but its genes of attack
      * and {@link #RIVAL_MARGIN} more undo as many attacks of each turn. Each gene of defence of
-     * the victim halves the wound and hurts the attacker.
+     * the victim leaves {@link #WOUND_LEFT} of the wound and hurts the attacker.
      *
      * @return whether there is a bacterium it can hurt in reach, in which case the attack is paid for whatever it does
      */
@@ -432,7 +438,7 @@ final class Simulation {
                         continue;       // the genes of attack of another carnivore, and the margin, undo as many
                     }
                     if (random.nextFloat() < carnivore) {
-                        other.setEnergy(other.getEnergy() - Math.scalb((float) ATTACK_DAMAGE, -other.getDefence()));
+                        other.setEnergy(other.getEnergy() - ATTACK_DAMAGE * (float) Math.pow(WOUND_LEFT, other.getDefence()));
                         bacterium.setEnergy(bacterium.getEnergy() - SPIKE_DAMAGE * other.getDefence());
                     }
                 }
