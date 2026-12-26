@@ -105,22 +105,24 @@ final class Simulation {
     private static final float FLAGELLUM_LIVING_SHARE = 0.8f;
     /**
      * What each gene of defence does, besides halving the wounds: energy it takes away from whoever attacks, energy it
-     * costs to live a turn and energy it costs to advance. They are those of the defence of the branch intento-2 in the
-     * proportion they had there to an attack, to living and to an advance.
+     * costs to live a turn and energy it costs to advance. The damage is that of the defence of the branch intento-2 in the
+     * proportion it had there to an attack; the two costs are a fifth less than theirs since 2026-12-26.
      */
     private static final float SPIKE_DAMAGE = 2.4f;
-    private static final float SPIKE_LIVING = 0.6f;
-    private static final float SPIKE_MOVING = 0.7f;
+    private static final float SPIKE_LIVING = 0.48f;
+    private static final float SPIKE_MOVING = 0.56f;
     /**
      * Genes of attack a carnivore needs over those of another to take it for a herbivore. Only those beyond them hurt it.
      */
     private static final int RIVAL_MARGIN = 1;
-    /** Genes of smell it takes to eat young plants. */
+    /** Genes of smell it takes to eat young plants, and to get the whole of straw. */
     static final int YOUNG_EATER = 2;
+    /** Share of the life of straw that feeds who does not smell. */
+    private static final float STRAW_SHARE = 0.25f;
     /** Share of a grown plant that each gene of smell wastes. */
     private static final float FINE_GUT = 0.10f;
-    /** Bacteria the world starts with. */
-    private static final int BACTERIA = 200;
+    /** Squares the world is split into along each side to start with, with a bacterium in each: 200 anywhere in evolution. */
+    private static final int START_SQUARES = 20;
     /** Cells tried to find a plant for a bacterium to be born on before taking any cell. */
     private static final int PLANT_TRIES = 5000;
     /** Direction to face for a target, by row and column of the sign of its offsets. */
@@ -170,10 +172,10 @@ final class Simulation {
             cells.grow(random);
         }
         Organism.Direction[] directions = Organism.Direction.values();
-        for (int i = 0; i < BACTERIA; i++) {
+        for (int i = 0; i < START_SQUARES * START_SQUARES; i++) {
             Organism bacterium = new Organism(Genome.random(random), nextId++, 0, 0);
             bacterium.setDirection(directions[random.nextInt(directions.length)]);
-            place(cells, bacterium);
+            place(cells, bacterium, i % START_SQUARES, i / START_SQUARES);
             cells.addOrganism(bacterium);
             bacteria.add(bacterium);
             count(bacterium);
@@ -353,23 +355,26 @@ final class Simulation {
      * {@link #PLANT_WORTH} times over and meat {@link #MEAT_WORTH}, and the cell it leaves empty is
      * the mark the bacterium makes on the world.
      * Only a bacterium with {@link #YOUNG_EATER} genes of smell eats young plants, which feed by
-     * the life they have already spent, and each of those genes wastes a part of the grown ones.
+     * the life they have already spent. Straw feeds it by the life it has left, and the rest by only
+     * {@link #STRAW_SHARE} of it. Each gene of smell wastes a part of the grown ones, but nothing of straw.
      */
     private void eat(CellGrid cells, Organism bacterium) {
         int gain = 0;
         float gut = Math.max(0, 1 - FINE_GUT * bacterium.getSmell());
+        float strawGut = bacterium.getSmell() >= YOUNG_EATER ? 1 : STRAW_SHARE;
         for (int offsetY = -FOOD_INFLUENCE; offsetY <= FOOD_INFLUENCE; offsetY++) {
             int y = wrap(bacterium.getY() + offsetY, cells.rows());
             for (int offsetX = -FOOD_INFLUENCE; offsetX <= FOOD_INFLUENCE; offsetX++) {
                 int x = wrap(bacterium.getX() + offsetX, cells.columns());
                 int plant = cells.plantAt(x, y);
                 boolean young = plant != 0 && cells.isYoung(x, y);
-                if (plant != 0 && (!young || bacterium.getSmell() >= YOUNG_EATER)) {
+                boolean straw = plant != 0 && cells.isStraw(x, y);
+                if (plant != 0 && isFood(cells, bacterium, x, y)) {
                     float affinity = bacterium.getGenome().affinity(plant);
                     if (random.nextFloat() < affinity) {
                         int life = cells.eat(x, y);
                         // A young plant feeds by what it has lived, as if it grew: a newborn one, nothing.
-                        float food = young ? CellGrid.MAX_INTENSITY - life : life * gut;
+                        float food = young ? CellGrid.MAX_INTENSITY - life : life * (straw ? strawGut : gut);
                         gain += Math.round(affinity * food * PLANT_WORTH);
                     }
                 }
@@ -545,7 +550,7 @@ final class Simulation {
                             return true;
                         }
                     }
-                } else if (holds(cells, stimulus, x, y)) {
+                } else if (holds(cells, bacterium, stimulus, x, y)) {
                     return true;
                 }
             }
@@ -594,7 +599,7 @@ final class Simulation {
             int y = wrap(bacterium.getY() + offsetY, cells.rows());
             for (int offsetX = -FOOD_INFLUENCE; offsetX <= FOOD_INFLUENCE; offsetX++) {
                 int x = wrap(bacterium.getX() + offsetX, cells.columns());
-                if (!holds(cells, stimulus, x, y)) {
+                if (!holds(cells, bacterium, stimulus, x, y)) {
                     continue;
                 }
                 int distance = Math.max(Math.abs(offsetX), Math.abs(offsetY));
@@ -610,14 +615,20 @@ final class Simulation {
 
     /**
      * Whether one cell holds what a stimulus watches: the meat of a dead bacterium, a plant of the
-     * species it names, or any plant at all.
+     * species it names, or any plant at all. A plant it cannot eat is no plant for it.
      */
-    private static boolean holds(CellGrid cells, Stimulus stimulus, int cellX, int cellY) {
+    private static boolean holds(CellGrid cells, Organism bacterium, Stimulus stimulus, int cellX, int cellY) {
         if (stimulus == Stimulus.MEAT) {
             return cells.meatAt(cellX, cellY) != 0;
         }
         int plant = cells.plantAt(cellX, cellY);
-        return plant != 0 && (stimulus == Stimulus.PLANT || plant == stimulus.getPlant());
+        return plant != 0 && (stimulus == Stimulus.PLANT || plant == stimulus.getPlant())
+                && isFood(cells, bacterium, cellX, cellY);
+    }
+
+    /** Whether a bacterium can eat the plant of one cell for its age: only who smells eats the young ones. */
+    private static boolean isFood(CellGrid cells, Organism bacterium, int cellX, int cellY) {
+        return bacterium.getSmell() >= YOUNG_EATER || !cells.isYoung(cellX, cellY);
     }
 
     /**
@@ -742,10 +753,19 @@ final class Simulation {
         };
     }
 
-    /** Puts a bacterium on a plant, chosen at random, so that it is born with something to sense. */
-    private void place(CellGrid cells, Organism bacterium) {
-        int x = random.nextInt(cells.columns());
-        int y = random.nextInt(cells.rows());
+    /**
+     * Puts a bacterium on a plant of its square of the world, chosen at random, so that it is born with something to
+     * sense. If the square has none, on a plant from anywhere.
+     */
+    private void place(CellGrid cells, Organism bacterium, int column, int row) {
+        int width = cells.columns() / START_SQUARES;
+        int height = cells.rows() / START_SQUARES;
+        int x = column * width + random.nextInt(width);
+        int y = row * height + random.nextInt(height);
+        for (int tries = 0; tries < PLANT_TRIES && cells.plantAt(x, y) == 0; tries++) {
+            x = column * width + random.nextInt(width);
+            y = row * height + random.nextInt(height);
+        }
         for (int tries = 0; tries < PLANT_TRIES && cells.plantAt(x, y) == 0; tries++) {
             x = random.nextInt(cells.columns());
             y = random.nextInt(cells.rows());

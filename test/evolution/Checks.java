@@ -108,7 +108,7 @@ public final class Checks {
             Organism hunter = put(cells, simulation, genome(10, "HERBIVORE:AT"), 50, 50);
             Organism victim = put(cells, simulation, genome(0, "PREDATOR:AD" + (genes == 0 ? "" : " BODY:DF" + ",DF".repeat(genes - 1))), 51, 50);
             turn(cells, simulation);
-            victims[genes] = 255 - 2 - 0.6f * genes - victim.getEnergy();
+            victims[genes] = 255 - 2 - 0.48f * genes - victim.getEnergy();
             hunters[genes] = 255 - 2 - 10 - hunter.getEnergy();
         }
         check("each gene of defence halves the wound " + Arrays.toString(victims),
@@ -126,7 +126,7 @@ public final class Checks {
             left[i] = 255 - o.getEnergy();
         }
         check("it is paid for by living and by moving, also in a carnivore " + Arrays.toString(left),
-                near(left[0], 6) && near(left[1], 6 + 2 * 0.6f + 2 * 2 * 0.7f) && near(left[2], left[1]));
+                near(left[0], 6) && near(left[1], 6 + 2 * 0.48f + 2 * 2 * 0.56f) && near(left[2], left[1]));
     }
 
     /** The use of the plants by the genes of carnivore, of ten: one and a half times their share is lost. */
@@ -150,7 +150,7 @@ public final class Checks {
         Organism rival = put(cells, simulation, genome(10, "NONE:TL" + armed), 48, 50);
         turn(cells, simulation);
         // What it does itself is known: living a turn, and turning once.
-        return 255 - rival.getEnergy() - 2 - 1 - 0.6f * defence;
+        return 255 - rival.getEnergy() - 2 - 1 - 0.48f * defence;
     }
 
     /** What four attacks cost with another bacterium at a distance. */
@@ -221,12 +221,106 @@ public final class Checks {
 
     private static void noses() {
         float[] young = { meal(0, 3, 0), meal(1, 3, 0), meal(2, 3, 0) };
+        // The 15 are the bite that the others do not even try, which meal counts as spent.
         check("only who has two genes of smell eats young plants, and little of them " + Arrays.toString(young),
-                near(young[0], 0) && near(young[1], 0) && young[2] > 10 && young[2] < 200);
+                near(young[0], 15) && near(young[1], 15) && young[2] > 10 && young[2] < 200);
         // With two genes it would eat the young ones among them too.
         float[] grown = { meal(0, 16, 2), meal(1, 16, 2) };
         check("and each gene wastes 10 in a hundred of the grown ones " + Arrays.toString(grown),
-                grown[0] > 40 && Math.abs(grown[1] / grown[0] - 0.90f) < 0.03f);
+                grown[0] > 20 && Math.abs(grown[1] / grown[0] - 0.90f) < 0.03f);
+        int[] plain = mown(0);
+        int[] smeller = mown(2);
+        check("everybody eats straw and the grown " + Arrays.toString(plain) + " " + Arrays.toString(smeller),
+                plain[0] > 5 && plain[1] > 20 && smeller[0] > 5 && smeller[1] > 20);
+        float[] two = straw(2);
+        float[] five = straw(5);
+        float[] none = straw(0);
+        check("who does not smell gets a quarter of straw " + Arrays.toString(none), Math.abs(none[0] - two[0] / 4) < 3);
+        check("and nothing of it is wasted, whatever the genes of smell " + Arrays.toString(two) + " " + Arrays.toString(five),
+                two[0] > 5 && Math.abs(two[0] - 0.8925f * two[1]) < 3 && near(two[0], five[0]));
+        boolean[] blind = feels(0);
+        boolean[] nose = feels(2);
+        check("and only who smells feels young plants, and everybody straw and the grown " + Arrays.toString(blind) + " " + Arrays.toString(nose),
+                blind[0] && !blind[1] && blind[2] && nose[0] && nose[1] && nose[2]);
+    }
+
+    /** Cells of straw and of grown grass that bacteria with some genes of smell eat in an old world. */
+    private static int[] mown(int smell) {
+        CellGrid cells = new CellGrid(100, 100);
+        Simulation simulation = new Simulation(new Random(1));
+        Random random = new Random(5);
+        for (int i = 0; i < 250; i++) {
+            cells.grow(random);
+        }
+        for (int i = 0; i < 100; i++) {
+            put(cells, simulation, genome(0, "NONE:EA PLANT:EA ALONE:EA" + (smell == 0 ? "" : " BODY:SM" + ",SM".repeat(smell - 1))), i % 10 * 10, i / 10 * 10);
+        }
+        int[][] lives = new int[100][100];
+        for (int i = 0; i < 10000; i++) {
+            lives[i / 100][i % 100] = cells.lifeAt(i % 100, i / 100);
+        }
+        turn(cells, simulation);
+        int[] eaten = new int[2];
+        for (int i = 0; i < 10000; i++) {
+            int life = lives[i / 100][i % 100];
+            if (life > 0 && life < 170 && cells.lifeAt(i % 100, i / 100) == 0) {
+                eaten[life < 50 ? 0 : 1]++;
+            }
+        }
+        return eaten;
+    }
+
+    /** What a bacterium with some genes of smell gets from a place with nothing but yellow straw, and the life there was. */
+    private static float[] straw(int smell) {
+        CellGrid cells = new CellGrid(100, 100);
+        Random random = new Random(5);
+        for (int i = 0; i < 100; i++) {
+            cells.grow(random);
+        }
+        int place = -1;
+        for (int i = 0; i < 10000; i++) {
+            if (cells.isStraw(i % 100, i / 100) && cells.plantAt(i % 100, i / 100) == CellGrid.YELLOW) {
+                place = i;
+            } else {
+                cells.eat(i % 100, i / 100);
+            }
+        }
+        int life = 0;
+        for (int i = 0; i < 25; i++) {
+            life += cells.lifeAt((place % 100 + i % 5 + 98) % 100, (place / 100 + i / 5 + 98) % 100);
+        }
+        Simulation simulation = new Simulation(new Random(1));
+        Organism o = put(cells, simulation, genome(0, "PLANT:EA" + (smell == 0 ? "" : " BODY:SM" + ",SM".repeat(smell - 1))), place % 100, place / 100);
+        o.setEnergy(20);
+        turn(cells, simulation);
+        return new float[] { o.getEnergy() - 20 + 2 + 15, life };
+    }
+
+    /** Whether a bacterium feels the plants around, with nothing left but straw, but young plants, or but grown grass. */
+    private static boolean[] feels(int smell) {
+        boolean[] felt = new boolean[3];
+        for (int kind = 0; kind < 3; kind++) {
+            CellGrid cells = new CellGrid(100, 100);
+            Random random = new Random(5);
+            for (int i = 0; i < 100; i++) {
+                cells.grow(random);
+            }
+            int place = -1;
+            for (int i = 0; i < 10000; i++) {
+                int x = i % 100;
+                int y = i / 100;
+                if (cells.lifeAt(x, y) > 0 && kind == (cells.isStraw(x, y) ? 0 : cells.isYoung(x, y) ? 1 : 2)) {
+                    place = i;
+                } else {
+                    cells.eat(x, y);
+                }
+            }
+            Simulation simulation = new Simulation(new Random(1));
+            Organism o = put(cells, simulation, genome(0, "PLANT:TL" + (smell == 0 ? "" : " BODY:SM" + ",SM".repeat(smell - 1))), place % 100, place / 100);
+            turn(cells, simulation);
+            felt[kind] = o.getDirection() != Organism.Direction.N;
+        }
+        return felt;
     }
 
     private static boolean near(float a, float b) {

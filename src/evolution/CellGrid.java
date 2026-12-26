@@ -42,20 +42,16 @@ final class CellGrid {
      * that reproduces: the chance falls as the plant ages and loses life, so an old plant barely
      * gives birth. The fullest chance goes to a plant just under {@link #MATURE_LIFE}.
      */
-    private static final int BIRTH_PERCENT = 75;
+    private static final int BIRTH_PERCENT = 65;
     /**
-     * Life under which a plant reproduces: a plant with more life than this is still a child and
-     * does not spread yet.
+     * Life under which a plant reproduces: a plant with this life or more is still a child: it does
+     * not spread yet and only who smells eats it. The two things always go together.
      */
-    private static final int MATURE_LIFE = 200;
-    /**
-     * Life from which a plant is young, and only a fine nose finds it. It is under {@link #MATURE_LIFE}, so a plant
-     * reproduces for a while before the rest can eat it.
-     */
-    private static final int YOUNG_LIFE = 190;
+    private static final int MATURE_LIFE = 170;
     /**
      * Life under which a plant is too old to reproduce: as in the real world, neither the very
-     * young nor the very old give birth, only the adults between the two bounds.
+     * young nor the very old give birth, only the adults between the two bounds. From here on the
+     * plant is straw, which feeds little who does not smell.
      */
     private static final int OLD_LIFE = 50;
     /** A new island is dropped every this many generations. */
@@ -152,9 +148,15 @@ final class CellGrid {
         return state[cellY][cellX] & 0xFF;
     }
 
-    /** Whether the plant of one cell is young: see {@link #YOUNG_LIFE}. */
+    /** Whether the plant of one cell is young: see {@link #MATURE_LIFE}. */
     boolean isYoung(int cellX, int cellY) {
-        return lifeAt(cellX, cellY) >= YOUNG_LIFE;
+        return lifeAt(cellX, cellY) >= MATURE_LIFE;
+    }
+
+    /** Whether the plant of one cell is straw: see {@link #OLD_LIFE}. */
+    boolean isStraw(int cellX, int cellY) {
+        int life = lifeAt(cellX, cellY);
+        return life > 0 && life < OLD_LIFE;
     }
 
     /** Takes the plant of one cell away, as a bacterium eating it does, and answers the life it had. */
