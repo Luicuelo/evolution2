@@ -13,7 +13,9 @@ enum Trait {
     GREEN("Green", 0x00E000, o -> !isCarnivore(o) && Simulation.fittest(o.getGenome()) == 1),
     BLUE("Blue", 0x6C8CFF, o -> !isCarnivore(o) && Simulation.fittest(o.getGenome()) == 2),
     FLAGELLATED("Flagellated", 0x4CC9F0, Organism::isFlagellated),
-    DEFENDED("Defended", 0xD8B4FE, o -> o.getDefence() > 0);
+    DEFENDED("Defended", 0xE8DDB0, o -> o.getDefence() > 0),
+    /** Those that can eat young plants. */
+    SMELLER("Smellers", 0xC79BF2, o -> o.getSmell() >= Simulation.YOUNG_EATER);
 
     static final Trait[] ALL = values();
     static final int COUNT = ALL.length;

@@ -81,8 +81,12 @@ final class Organism {
         }
     }
 
-    /** Genes of defence it can use: a carnivore, which nobody attacks, has no use for them. */
+    /** Genes of defence. */
     private final int defence;
+    /** Genes of smell it can use: they are for plants, so in a carnivore they are silent. */
+    private final int smell;
+    /** Genes of attack of the whole genome. */
+    private final int attacks;
     /** Genes of advance of the whole genome. */
     private final int advances;
     /** Whether its genome carries a flagellum, decided when it is born from its advance genes. */
@@ -119,6 +123,8 @@ final class Organism {
 
     /** Actions the turn still has to run, in the order their chromosomes were read. */
     private final List<Step> steps = new ArrayList<>();
+    /** Attacks run so far in this turn. */
+    private int attacksRun;
     /** First action of the last tick: only to show which genes are at work. */
     private int last;
     /** First action of the turn that has not run yet. */
@@ -130,7 +136,9 @@ final class Organism {
     private int actionsPerTick = 1;
 
     Organism(Genome genome, long id, long father, long mother) {
-        this.defence = genome.getCarnivore() >= Simulation.CARNIVORE_SHARE ? 0 : genes(genome, Action.DEFENCE);
+        this.defence = genes(genome, Action.DEFENCE);
+        this.smell = genome.getCarnivore() >= Simulation.CARNIVORE_SHARE ? 0 : genes(genome, Action.SMELL);
+        this.attacks = genes(genome, Action.ATTACK);
         this.advances = genes(genome, Action.ADVANCE);
         this.flagellated = advances >= FLAGELLUM_ADVANCES;
         this.genome = genome;
@@ -166,10 +174,10 @@ final class Organism {
             return color;
         }
         byte[] color = new byte[CellGrid.BYTES_PER_PIXEL];
-        float yellow = genome.affinity(CellGrid.YELLOW);
-        color[0] = (byte) Math.round(CellGrid.MAX_INTENSITY * genome.affinity(CellGrid.BLUE));
+        float yellow = genome.tint(CellGrid.YELLOW);
+        color[0] = (byte) Math.round(CellGrid.MAX_INTENSITY * genome.tint(CellGrid.BLUE));
         color[1] = (byte) Math.round(CellGrid.MAX_INTENSITY
-                * (yellow + genome.affinity(CellGrid.GREEN)));
+                * (yellow + genome.tint(CellGrid.GREEN)));
         color[2] = (byte) Math.round(CellGrid.MAX_INTENSITY * (yellow + genome.getCarnivore()));
         color[3] = (byte) 0xFF;
         return color;
@@ -201,9 +209,19 @@ final class Organism {
         return count;
     }
 
-    /** Number of genes of defence it can use. */
+    /** Number of genes of defence. */
     int getDefence() {
         return defence;
+    }
+
+    /** Number of genes of smell it can use. */
+    int getSmell() {
+        return smell;
+    }
+
+    /** Counts one more attack of this turn, and says how many there have been. */
+    int countAttack() {
+        return ++attacksRun;
     }
 
     /** Number of genes of advance of its genome. */
@@ -213,7 +231,7 @@ final class Organism {
 
     /** Number of genes of attack of its genome. */
     int getAttacks() {
-        return genes(genome, Action.ATTACK);
+        return attacks;
     }
 
     /** Whether the bacterium was born with a flagellum. */
@@ -224,7 +242,7 @@ final class Organism {
     /** Whether it is a carnivore that carries enough genes of attack to come out pure red. */
     boolean isPredator() {
         return genome.getCarnivore() >= Simulation.CARNIVORE_SHARE
-                && genes(genome, Action.ATTACK) >= ATTACK_GENES_TO_RED;
+                && attacks >= ATTACK_GENES_TO_RED;
     }
 
     /** Number the world gave it when it was born: the one the inspector shows and follows. */
@@ -302,6 +320,7 @@ final class Organism {
     void startTurn() {
         steps.clear();
         next = 0;
+        attacksRun = 0;
         last = 0;
         actionsPerTick = 1;
     }

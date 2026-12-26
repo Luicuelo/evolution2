@@ -35,6 +35,8 @@ final class Genome {
     private static final int AFFINITY_PERCENT = 80;
     /** Plant genes a genome the world is seeded with is born with, one of them the blue plant. */
     private static final int SEED_PLANTS = 20;
+    /** How much each part of carnivore takes away from the use of the plants. */
+    private static final float CARNIVORE_CUT = 1.5f;
     /** Carnivore genes a genome the world is seeded with is born with, one of them a carnivore. */
     private static final int SEED_CARNIVORES = 11;
 
@@ -268,10 +270,16 @@ final class Genome {
 
     /**
      * How well it uses one plant, named by the palette index the grid keeps for its species, cut by
-     * the share of carnivore: half a carnivore uses every plant at half, and a plant it has no gene
-     * for it does not use at all.
+     * the share of carnivore times {@link #CARNIVORE_CUT}: half a carnivore uses every plant at a
+     * quarter, from two thirds of carnivore on it uses none, and neither does it use a plant it has
+     * no gene for.
      */
     float affinity(int plant) {
+        return share(plant) * Math.max(0, 1 - CARNIVORE_CUT * carnivore);
+    }
+
+    /** Part of the colour that one plant paints: its share of what the carnivore leaves. */
+    float tint(int plant) {
         return share(plant) * (1 - carnivore);
     }
 
@@ -302,7 +310,9 @@ final class Genome {
          */
         SPLIT("SP", 175),
         /** Not an order: a gene of defence works by being there, and is paid for by living and by moving. */
-        DEFENCE("DF", 0);
+        DEFENCE("DF", 0),
+        /** Another gene that works by being there: with enough of them young plants can be eaten, and grown ones feed less. */
+        SMELL("SM", 0);
 
         /** Two letters the action is written with in the detail of the inspector. */
         private final String code;
@@ -361,7 +371,7 @@ final class Genome {
                 Action.TURN_RIGHT}),
         /**
          * Another bacterium that hunts: a carnivore that carries enough genes of attack to come out
-         * pure red. There is nothing to attack, because an attack leaves carnivores alone, so what
+         * pure red. There is nothing to attack, because this chromosome has no gene of attack, so what
          * is left is walking to it or away from it.
          */
         PREDATOR(0, new Action[] {
@@ -380,10 +390,10 @@ final class Genome {
         NONE(0, new Action[] {
                 Action.TURN_LEFT, Action.TURN_RIGHT, Action.ADVANCE}),
         /**
-         * Never felt: the chromosome of the body, whose genes of defence are not orders. No genome is seeded with
-         * one, so the first gene of defence of a lineage always comes from the birth of a gene in an empty chromosome.
+         * Never felt: the chromosome of the body, whose genes, of defence and of smell, are not orders. No genome is
+         * seeded with one, so the first of a lineage always comes from the birth of a gene in an empty chromosome.
          */
-        BODY(0, new Action[] {Action.DEFENCE});
+        BODY(0, new Action[] {Action.DEFENCE, Action.SMELL});
 
         /** Species of plant it watches, as the palette index the grid uses, or 0 for none. */
         private final int plant;

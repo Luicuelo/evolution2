@@ -27,8 +27,8 @@ import evolution.Genome.Stimulus;
 final class Simulation {
     /** Ticks of one turn: the chromosomes are read at the start and one action runs per tick. */
     private static final int TICKS_PER_TURN = 10;
-    /** Ticks between two generations of the background plants, which keep their own clock. */
-    private static final int TICKS_PER_GENERATION = 25;
+    /** Ticks between two generations of the plants, which keep their own clock: 25 in evolution, a tenth slower since 2026-12-26. */
+    private static final int TICKS_PER_GENERATION = 28;
     /** Plant generations grown before the bacteria are put down, so they land on a living world. */
     private static final int PLANT_WARM_UP = 400;
     /** Energy a bacterium spends every turn only by living. */
@@ -43,22 +43,22 @@ final class Simulation {
     private static final int LIFE_PER_ENERGY = 1;
     /**
      * Energy a cell of plant gives for every unit of the life the genome can use, over the unit of
-     * {@link #LIFE_PER_ENERGY}: five per cent more, so that a world has a little more to eat
-     * before the first corpse and the bacteria take less to get going.
+     * {@link #LIFE_PER_ENERGY}. It was 1.05 in evolution and it is 15 % less since 2026-12-26,
+     * like the meat, so that a world feeds fewer bacteria at a time.
      */
-    private static final float PLANT_WORTH = 1.05f;
+    private static final float PLANT_WORTH = 0.8925f;
     /**
      * Share of the life of meat that turns into energy when a bacterium eats it. A mouthful of one
-     * cell of 127 life gives 152, over the 133 a grown plant gives to a genome fit for it, so a
+     * cell of 127 life gives 130, over the 113 a grown plant gives to a genome fit for it, so a
      * herbivore that comes across a corpse eats well and a carnivore eats better on meat than on
      * the plants it gives up. What a dead one leaves is not fixed: the cells carry half the life of
      * a plant less the share of carnivore of the dead bacterium, so a corpse of four cells of a
-     * herbivore is worth 580 and the single cell of a carnivore at half is worth 77, and the corpse
+     * herbivore is worth 493 and the single cell of a carnivore at half is worth 65, and the corpse
      * of a pure carnivore is worth nothing at all. That is what stops a world of carnivores: the
      * more of them there are, the less there is to eat on their own dead. It was 1.4 and it is 1.2
-     * since 2026-12-16.
+     * since 2026-12-16, and 15 % less, 1.02, since 2026-12-26.
      */
-    private static final float MEAT_WORTH = 1.2f;
+    private static final float MEAT_WORTH = 1.02f;
     /** Energy an attack takes away from each bacterium it hurts. */
     private static final int ATTACK_DAMAGE = 120;
     /**
@@ -111,6 +111,14 @@ final class Simulation {
     private static final float SPIKE_DAMAGE = 2.4f;
     private static final float SPIKE_LIVING = 0.6f;
     private static final float SPIKE_MOVING = 0.7f;
+    /**
+     * Genes of attack a carnivore needs over those of another to take it for a herbivore. Only those beyond them hurt it.
+     */
+    private static final int RIVAL_MARGIN = 1;
+    /** Genes of smell it takes to eat young plants. */
+    static final int YOUNG_EATER = 2;
+    /** Share of a grown plant that each gene of smell wastes. */
+    private static final float FINE_GUT = 0.10f;
     /** Bacteria the world starts with. */
     private static final int BACTERIA = 200;
     /** Cells tried to find a plant for a bacterium to be born on before taking any cell. */
@@ -294,7 +302,7 @@ final class Simulation {
                     return true;        // an attempt that comes to nothing is paid inside split
                 }
             }
-            case DEFENCE -> throw new IllegalStateException("defence is not an order");
+            case DEFENCE, SMELL -> throw new IllegalStateException("a gene of the body is not an order");
         }
         float cost = step.getAction().getCost();
         if (step.getAction() == Action.ADVANCE) {
@@ -344,18 +352,25 @@ final class Simulation {
      * standing. Whatever goes down gives the share of its life the affinity can use, plants
      * {@link #PLANT_WORTH} times over and meat {@link #MEAT_WORTH}, and the cell it leaves empty is
      * the mark the bacterium makes on the world.
+     * Only a bacterium with {@link #YOUNG_EATER} genes of smell eats young plants, which feed by
+     * the life they have already spent, and each of those genes wastes a part of the grown ones.
      */
     private void eat(CellGrid cells, Organism bacterium) {
         int gain = 0;
+        float gut = Math.max(0, 1 - FINE_GUT * bacterium.getSmell());
         for (int offsetY = -FOOD_INFLUENCE; offsetY <= FOOD_INFLUENCE; offsetY++) {
             int y = wrap(bacterium.getY() + offsetY, cells.rows());
             for (int offsetX = -FOOD_INFLUENCE; offsetX <= FOOD_INFLUENCE; offsetX++) {
                 int x = wrap(bacterium.getX() + offsetX, cells.columns());
                 int plant = cells.plantAt(x, y);
-                if (plant != 0) {
+                boolean young = plant != 0 && cells.isYoung(x, y);
+                if (plant != 0 && (!young || bacterium.getSmell() >= YOUNG_EATER)) {
                     float affinity = bacterium.getGenome().affinity(plant);
                     if (random.nextFloat() < affinity) {
-                        gain += Math.round(affinity * cells.eat(x, y) * PLANT_WORTH);
+                        int life = cells.eat(x, y);
+                        // A young plant feeds by what it has lived, as if it grew: a newborn one, nothing.
+                        float food = young ? CellGrid.MAX_INTENSITY - life : life * gut;
+                        gain += Math.round(affinity * food * PLANT_WORTH);
                     }
                 }
                 if (cells.meatAt(x, y) != 0) {
@@ -378,17 +393,19 @@ final class Simulation {
      * the chance of hurting each one, and what is won is life taken away from it. A bacterium left
      * with no life dies on its next tick and leaves its meat on the ground, where the attacker can
      * eat it. A herbivore skips the attack: it does nothing and costs nothing, so an attack gene in
-     * its genome does not tax it. Carnivores are left alone, so they never kill each other. Each gene of defence of
+     * its genome does not tax it. A carnivore is hurt by another that takes it for a herbivore, but its genes of attack
+     * and {@link #RIVAL_MARGIN} more undo as many attacks of each turn. Each gene of defence of
      * the victim halves the wound and hurts the attacker.
      *
-     * @return whether there was a bacterium to hurt, in which case the attack is paid for
+     * @return whether there is a bacterium it can hurt in reach, in which case the attack is paid for whatever it does
      */
     private boolean attack(CellGrid cells, Organism bacterium) {
         if (herbivore(bacterium)) {
             return false;               // a herbivore skips the attack and pays nothing for it
         }
         float carnivore = bacterium.getGenome().getCarnivore();
-        boolean aimed = false;
+        int attack = bacterium.countAttack();
+        boolean paid = false;
         for (int offsetY = -FOOD_INFLUENCE; offsetY <= FOOD_INFLUENCE; offsetY++) {
             int y = wrap(bacterium.getY() + offsetY, cells.rows());
             for (int offsetX = -FOOD_INFLUENCE; offsetX <= FOOD_INFLUENCE; offsetX++) {
@@ -399,10 +416,16 @@ final class Simulation {
                 }
                 for (int i = 0; i < near.size(); i++) {
                     Organism other = near.get(i);
-                    if (other == bacterium || !herbivore(other)) {
-                        continue;       // a carnivore is never a victim
+                    if (other == bacterium || !isPrey(bacterium, other)) {
+                        continue;       // no herbivore for it
                     }
-                    aimed = true;
+                    if (!herbivore(other) && bacterium.getAttacks() - other.getAttacks() == RIVAL_MARGIN) {
+                        continue;       // one it cannot hurt with any of its attacks: it is not paid for
+                    }
+                    paid = true;        // whatever comes of it
+                    if (!herbivore(other) && attack <= other.getAttacks() + RIVAL_MARGIN) {
+                        continue;       // the genes of attack of another carnivore, and the margin, undo as many
+                    }
                     if (random.nextFloat() < carnivore) {
                         other.setEnergy(other.getEnergy() - Math.scalb((float) ATTACK_DAMAGE, -other.getDefence()));
                         bacterium.setEnergy(bacterium.getEnergy() - SPIKE_DAMAGE * other.getDefence());
@@ -410,7 +433,7 @@ final class Simulation {
                 }
             }
         }
-        return aimed;
+        return paid;
     }
 
     /**
@@ -641,15 +664,24 @@ final class Simulation {
 
     /**
      * Whether one bacterium is what a stimulus watches among the bacteria around: a mate is one of
-     * the same kind as the one that looks, the herbivore stimulus watches herbivores, and the
+     * the same kind as the one that looks, the herbivore stimulus watches those it takes for one, and the
      * predator stimulus watches the carnivores that carry enough genes of attack to come out pure
      * red.
      */
     private static boolean watches(Stimulus stimulus, Organism self, Organism other) {
         if (stimulus == Stimulus.BACTERIUM) {
-            return herbivore(other) == herbivore(self);
+            return isPrey(self, other) == herbivore(self);
         }
-        return stimulus == Stimulus.HERBIVORE ? herbivore(other) : other.isPredator();
+        return stimulus == Stimulus.HERBIVORE ? isPrey(self, other) : other.isPredator();
+    }
+
+    /**
+     * Whether one bacterium takes another for a herbivore: for a carnivore, so is any other carnivore
+     * with {@link #RIVAL_MARGIN} or more genes of attack less. With just those it cannot hurt it yet.
+     */
+    private static boolean isPrey(Organism self, Organism other) {
+        return herbivore(other)
+                || !herbivore(self) && self.getAttacks() - other.getAttacks() >= RIVAL_MARGIN;
     }
 
     /** Whether a bacterium counts as a herbivore and not a carnivore, by its share of carnivore. */

@@ -28,7 +28,7 @@ final class Inspector extends Pane {
     private static final Stimulus[] STIMULI = Stimulus.values();
     /** In the order of the actions. */
     private static final int[] ACTION_COLORS = { 0x5ED0A8, 0xF0957B, 0x58B4E8, 0xA9B6DA, 0x8093C4, 0xF2C14E, 0xF0524F,
-            0xE58AC8, 0xE8E4D8 };
+            0xE58AC8, 0xE8E4D8, 0xC79BF2 };
     private static final int HERBIVORE_COLOR = 0x4FC35A;
     private static final int CARNIVORE_COLOR = 0xF0524F;
     private static final byte[] PLANTS = Genome.Alphabet.PLANTS;
@@ -97,11 +97,9 @@ final class Inspector extends Pane {
         y += 12;
         for (Stimulus stimulus : STIMULI) {
             // The chains of what it feels now are lit; the gene it is running, brighter still.
-            // Spikes are of no use to a carnivore, nor an attack to a herbivore.
             Chromosome chain = o.getGenome().chromosomes()[stimulus.ordinal()];
             int length = chain.size();
-            boolean silent = stimulus == Stimulus.BODY && isCarnivore(o);
-            boolean felt = !o.dead && (o.feels(stimulus) || stimulus == Stimulus.BODY && length > 0 && !silent);
+            boolean felt = !o.dead && (o.feels(stimulus) || stimulus == Stimulus.BODY && length > 0);
             if (y > LEGEND - LINE) {
                 break;
             }
@@ -115,7 +113,7 @@ final class Inspector extends Pane {
                 Action action = chain.get(i);
                 boolean obeyed = !o.dead && o.isObeying(stimulus, i);
                 tile(pen, action.getCode(), Theme.color(ACTION_COLORS[action.ordinal()]), tileX(i), tileY(y, i),
-                        obeyed ? 1 : felt ? 0.7 : silent ? 0.2 : 0.4);
+                        obeyed ? 1 : felt ? 0.7 : 0.4);
                 if (obeyed) {
                     pen.setStroke(javafx.scene.paint.Color.WHITE);
                     pen.setLineWidth(2);
@@ -252,9 +250,7 @@ final class Inspector extends Pane {
         for (Stimulus stimulus : STIMULI) {
             Theme.write(pen, name(stimulus), 0, y + 15, Theme.SMALL, Theme.SOFT);
             for (int kind = 0; kind < 2; kind++) {
-                pen.setGlobalAlpha(stimulus == Stimulus.BODY && kind == 1 ? 0.35 : 1);
                 stack(pen, genes[kind][stimulus.ordinal()], heads[kind], unit, y + 11 * kind, kind, false);
-                pen.setGlobalAlpha(1);
             }
             y += 30;
         }

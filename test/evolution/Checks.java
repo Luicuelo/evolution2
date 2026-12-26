@@ -12,7 +12,7 @@ public final class Checks {
     private static int failures;
 
     public static void main(String[] args) {
-        List.<Runnable>of(Checks::turns, Checks::defence, Checks::births, Checks::repeatable).parallelStream()
+        List.<Runnable>of(Checks::turns, Checks::defence, Checks::rivals, Checks::grass, Checks::noses, Checks::births, Checks::repeatable).parallelStream()
                 .forEach(Runnable::run);
         System.out.println(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECKS FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -25,6 +25,11 @@ public final class Checks {
 
     /** A genome with its chromosomes given as text, like "NONE:AD,TL BODY:DF", and a number of genes of carnivore of ten. */
     private static Genome genome(int carnivore, String text) {
+        return genome(carnivore, text, 0);
+    }
+
+    /** The same with some genes of the green plant for each one of the yellow. */
+    private static Genome genome(int carnivore, String text, int greens) {
         Chromosome[] chromosomes = new Chromosome[Stimulus.values().length];
         for (Stimulus stimulus : Stimulus.values()) {
             chromosomes[stimulus.ordinal()] = Chromosome.empty(stimulus);
@@ -38,7 +43,10 @@ public final class Checks {
         }
         byte[] carnivores = new byte[10];
         Arrays.fill(carnivores, 0, carnivore, Genome.Alphabet.CARNIVORE);
-        return Genome.of(new byte[] { Genome.Alphabet.YELLOW }, carnivores, chromosomes);
+        byte[] plants = new byte[1 + greens];
+        Arrays.fill(plants, Genome.Alphabet.GREEN);
+        plants[0] = Genome.Alphabet.YELLOW;
+        return Genome.of(plants, carnivores, chromosomes);
     }
 
     private static Organism put(CellGrid cells, Simulation simulation, Genome genome, int x, int y) {
@@ -117,8 +125,108 @@ public final class Checks {
             turn(cells, simulation);
             left[i] = 255 - o.getEnergy();
         }
-        check("it is paid for by living and by moving, and is silent in a carnivore " + Arrays.toString(left),
-                near(left[0], 6) && near(left[1], 6 + 2 * 0.6f + 2 * 2 * 0.7f) && near(left[2], 6));
+        check("it is paid for by living and by moving, also in a carnivore " + Arrays.toString(left),
+                near(left[0], 6) && near(left[1], 6 + 2 * 0.6f + 2 * 2 * 0.7f) && near(left[2], left[1]));
+    }
+
+    /** The use of the plants by the genes of carnivore, of ten: one and a half times their share is lost. */
+    private static void grass() {
+        float[] uses = new float[4];
+        int[] carnivores = {0, 4, 5, 8};
+        for (int i = 0; i < uses.length; i++) {
+            uses[i] = genome(carnivores[i], "NONE:AD").affinity(CellGrid.YELLOW);
+        }
+        check("being a carnivore takes one and a half times its share from the plants " + Arrays.toString(uses),
+                Math.abs(uses[0] - 1) < 1e-4 && Math.abs(uses[1] - 0.4) < 1e-4 && Math.abs(uses[2] - 0.25) < 1e-4 && uses[3] == 0);
+    }
+
+    /** What a turn of one carnivore takes away from another, by the genes of attack of each and the defence of the other. */
+    private static float wound(int mine, int others, int defence) {
+        CellGrid cells = new CellGrid(100, 100);
+        Simulation simulation = new Simulation(new Random(1));
+        put(cells, simulation, genome(10, "HERBIVORE:AT" + ",AT".repeat(mine - 1)), 50, 50);
+        String armed = (others == 0 ? "" : " HERBIVORE:AT" + ",AT".repeat(others - 1))
+                + (defence == 0 ? "" : " BODY:DF" + ",DF".repeat(defence - 1));
+        Organism rival = put(cells, simulation, genome(10, "NONE:TL" + armed), 48, 50);
+        turn(cells, simulation);
+        // What it does itself is known: living a turn, and turning once.
+        return 255 - rival.getEnergy() - 2 - 1 - 0.6f * defence;
+    }
+
+    /** What four attacks cost with another bacterium at a distance. */
+    private static float cost(int carnivore, int distance, int attacks) {
+        CellGrid cells = new CellGrid(100, 100);
+        Simulation simulation = new Simulation(new Random(1));
+        Organism hunter = put(cells, simulation, genome(10, "HERBIVORE:AT,AT,AT,AT"), 50, 50);
+        put(cells, simulation, genome(carnivore, "BODY:SM" + (attacks == 0 ? "" : " HERBIVORE:AT" + ",AT".repeat(attacks - 1))), 50 + distance, 50);
+        turn(cells, simulation);
+        return 255 - 2 - hunter.getEnergy();
+    }
+
+    private static void rivals() {
+        float[] wounds = { wound(1, 0, 0), wound(2, 0, 0), wound(3, 0, 0), wound(6, 5, 0), wound(7, 5, 0), wound(4, 4, 0) };
+        check("a carnivore hurts another with the genes of attack it has beyond one over it " + Arrays.toString(wounds),
+                near(wounds[0], 0) && near(wounds[1], 120) && near(wounds[2], 240) && near(wounds[3], 0) && near(wounds[4], 120)
+                        && near(wounds[5], 0));
+        float[] defended = { wound(3, 0, 1), wound(3, 0, 2), wound(4, 1, 2) };
+        check("and defence works among carnivores too " + Arrays.toString(defended),
+                near(defended[0], 120) && near(defended[1], 60) && near(defended[2], 60));
+
+        // Four attacks, on: a herbivore in reach, which dies of the third, one only in sight, a carnivore it can hurt, one it cannot.
+        float[] costs = { cost(0, 2, 0), cost(0, 4, 0), cost(10, 2, 0), cost(10, 2, 3) };
+        check("an attack is paid for if there is anybody to hurt in reach " + Arrays.toString(costs),
+                near(costs[0], 30) && near(costs[1], 0) && near(costs[2], 40) && near(costs[3], 0));
+
+        CellGrid cells = new CellGrid(100, 100);
+        Simulation simulation = new Simulation(new Random(1));
+        Organism strong = put(cells, simulation, genome(10, "BACTERIUM:TR HERBIVORE:AT,AT,AT,AT"), 50, 50);
+        Organism weak = put(cells, simulation, genome(10, "BACTERIUM:TR"), 53, 50);
+        turn(cells, simulation);
+        Organism hunter = put(cells, simulation, genome(10, "HERBIVORE:TR,AT,AT"), 20, 20);
+        put(cells, simulation, genome(10, "MEAT:EA HERBIVORE:AT"), 23, 20);
+        Organism even = put(cells, simulation, genome(10, "HERBIVORE:TR,AT"), 80, 80);
+        put(cells, simulation, genome(10, "MEAT:EA HERBIVORE:AT"), 83, 80);
+        turn(cells, simulation);
+        check("a carnivore with one gene of attack less is a herbivore, with the same it is not",
+                hunter.getDirection() == Organism.Direction.NE && even.getDirection() == Organism.Direction.N);
+        check("the strong one does not take it for a mate, though the weak one does",
+                strong.getDirection() == Organism.Direction.N && weak.getDirection() == Organism.Direction.E);
+    }
+
+    /** Eats a square of plants of one age and says how much energy it leaves of a hundred. */
+    private static float meal(int smell, int generations, int greens) {
+        CellGrid cells = new CellGrid(100, 100);
+        Simulation simulation = new Simulation(new Random(1));
+        Random random = new Random(5);
+        // Islands fall anywhere: the bacterium goes where one has.
+        cells.grow(random);
+        int x = 0;
+        int y = 0;
+        while (cells.plantAt(x, y) != CellGrid.YELLOW) {
+            x = (x + 1) % 100;
+            y += x == 0 ? 1 : 0;
+            if (y == 100) {
+                y = 0;
+                cells.grow(random);
+            }
+        }
+        for (int i = 0; i < generations; i++) {
+            cells.grow(random);
+        }
+        Organism o = put(cells, simulation, genome(0, "PLANT:EA" + (smell == 0 ? "" : " BODY:SM" + ",SM".repeat(smell - 1)), greens), x, y);
+        o.setEnergy(20);
+        turn(cells, simulation);
+        return o.getEnergy() - 20 + 2 + 15;
+    }
+
+    private static void noses() {
+        float[] young = { meal(0, 3, 0), meal(1, 3, 0), meal(2, 3, 0) };
+        check("only who has two genes of smell eats young plants, and little of them " + Arrays.toString(young),
+                near(young[0], 0) && near(young[1], 0) && young[2] > 10 && young[2] < 200);
+        // With two genes it would eat the young ones among them too.
+        float[] grown = { meal(0, 16, 2), meal(1, 16, 2) };
+        check("and each gene wastes 10 in a hundred of the grown ones " + Arrays.toString(grown),
+                grown[0] > 40 && Math.abs(grown[1] / grown[0] - 0.90f) < 0.03f);
     }
 
     private static boolean near(float a, float b) {
@@ -131,7 +239,7 @@ public final class Checks {
         for (int i = 0; i < 200; i++) {
             none &= Genome.random(random).chromosomes()[Stimulus.BODY.ordinal()].size() == 0;
         }
-        check("nobody is seeded with defence", none);
+        check("nobody is seeded with defence nor smell", none);
         boolean legal = true;
         int defended = 0;
         for (int i = 0; i < 5000; i++) {
@@ -139,12 +247,12 @@ public final class Checks {
             Genome child = parent.child(parent, random);
             for (Chromosome chromosome : child.chromosomes()) {
                 for (int gene = 0; gene < chromosome.size(); gene++) {
-                    legal &= (chromosome.get(gene) == Action.DEFENCE) == (chromosome.getStimulus() == Stimulus.BODY);
+                    legal &= (chromosome.get(gene) == Action.DEFENCE || chromosome.get(gene) == Action.SMELL) == (chromosome.getStimulus() == Stimulus.BODY);
                 }
             }
             defended += child.chromosomes()[Stimulus.BODY.ordinal()].size();
         }
-        check("it is born with the chance of any gene in an empty chromosome (" + defended + " of 5000)",
+        check("they are born with the chance of any gene in an empty chromosome (" + defended + " of 5000)",
                 defended > 20 && defended < 90);
         check("and only in the body", legal);
     }

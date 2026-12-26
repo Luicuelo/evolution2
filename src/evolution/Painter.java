@@ -185,7 +185,8 @@ final class Painter {
     /**
      * A capsule with a bright wall and an inside that empties with the energy. Meat eaters have a
      * heavier head and a thin tail, the more so the fiercer, only those with enough ADVANCE genes have a flagellum, longer the more
-     * they have, and genes of defence cover the wall with spikes: the shape tells the life.
+     * they have, and genes of defence cover the wall with spikes, and those of smell give it
+     * two antennae: the shape tells the life.
      */
     private void draw(Organism o, float x, float y, float scale, int color, float strength, long tick, int low,
             int high) {
@@ -196,6 +197,9 @@ final class Painter {
         float full = o.getFullness();
         if (o.isFlagellated()) {
             drawFlagellum(o, x - o.cos * half, y - o.sin * half, scale, color, strength * 0.75f, tick, low, high);
+        }
+        if (o.getSmell() > 0) {
+            drawAntennae(o, x + o.cos * half, y + o.sin * half, scale, mix(color, 0xFFFFFF, 110), strength, tick, low, high);
         }
         int defence = o.getDefence();
         float spike = 1.1f * radius * getShow(defence);
@@ -287,6 +291,29 @@ final class Painter {
             float px = x - o.cos * (at + RADIUS * scale * 0.8f) - o.sin * wave;
             float py = y - o.sin * (at + RADIUS * scale * 0.8f) + o.cos * wave;
             dot(px, py, thickness, color, strength * (1 - 0.6f * at / length), low, high);
+        }
+    }
+
+    /** Two curved feelers with a knob, on both sides of the head: the finer the smell, the longer. */
+    private void drawAntennae(Organism o, float x, float y, float scale, int color, float strength, long tick,
+            int low, int high) {
+        float show = getShow(o.getSmell());
+        float length = (0.5f + 2.9f * show) * scale;
+        strength *= 0.2f + 0.8f * Math.min(1, 2 * show);
+        float thickness = Math.max(0.6f, 0.13f * scale);
+        float step = Math.max(0.6f, thickness * 0.8f);
+        for (int side = -1; side <= 1; side += 2) {
+            float angle = o.heading + side * (0.45f + 0.12f * (float) Math.sin(tick * 0.11f + o.getId() + side));
+            float px = x + RADIUS * scale * 0.8f * (float) Math.cos(angle);
+            float py = y + RADIUS * scale * 0.8f * (float) Math.sin(angle);
+            for (float at = 0; at < length; at += step) {
+                dot(px, py, thickness, color, strength, low, high);
+                // They bend outwards.
+                float bend = angle + side * 0.8f * at / length;
+                px += step * (float) Math.cos(bend);
+                py += step * (float) Math.sin(bend);
+            }
+            dot(px, py, Math.max(0.9f, 0.3f * scale) * Math.min(1, 0.4f + show), color, strength, low, high);
         }
     }
 

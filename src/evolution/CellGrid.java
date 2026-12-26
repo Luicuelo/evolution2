@@ -49,6 +49,11 @@ final class CellGrid {
      */
     private static final int MATURE_LIFE = 200;
     /**
+     * Life from which a plant is young, and only a fine nose finds it. It is under {@link #MATURE_LIFE}, so a plant
+     * reproduces for a while before the rest can eat it.
+     */
+    private static final int YOUNG_LIFE = 190;
+    /**
      * Life under which a plant is too old to reproduce: as in the real world, neither the very
      * young nor the very old give birth, only the adults between the two bounds.
      */
@@ -145,6 +150,11 @@ final class CellGrid {
     /** Life of the plant of one cell, or 0 when it is empty. */
     int lifeAt(int cellX, int cellY) {
         return state[cellY][cellX] & 0xFF;
+    }
+
+    /** Whether the plant of one cell is young: see {@link #YOUNG_LIFE}. */
+    boolean isYoung(int cellX, int cellY) {
+        return lifeAt(cellX, cellY) >= YOUNG_LIFE;
     }
 
     /** Takes the plant of one cell away, as a bacterium eating it does, and answers the life it had. */
