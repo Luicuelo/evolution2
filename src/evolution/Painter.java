@@ -19,23 +19,10 @@ final class Painter {
         }
     }
 
-    /** With neither plants nor seeds the ground is black. */
-    private static final int BARE = 0x050506;
-    /** Of each plant: its seeds in bare ground, faint; short, pale; and grown up, in full colour. */
-    private static final int[] SOWN = { 0x4A4430, 0x2E4634, 0x323B52 };
-    private static final int[] SHORT = { 0xA89C78, 0x7C9C82, 0x8492B4 };
-    private static final int[] PASTURE = { 0xD9A410, 0x1FAE3C, 0x2C68F0 };
-    /** Old plants wither: they get dark, not pale. */
-    private static final int STRAW = 0x46382A;
-    private static final int MANURE = 0x24180F;
-    private static final int CARRION = 0x7D3A5C;
-    /** A carnivore that only looks for the dead, and one that has all it takes to kill. */
-    private static final int SCAVENGER = 0xA9672F;
-    private static final int KILLER = 0xFF2A2A;
-    /** Herbivores of one plant, of the two others when one is missing (green and blue, yellow and blue, yellow and green), and of all. */
-    private static final int[] PURE = { 0xFFC61A, 0x35D04A, 0x3F7BFF };
-    private static final int[] BLEND = { 0x22DCDC, 0xD070F0, 0xB4F02A };
-    private static final int WHITE = 0xF4F4F4;
+    /** Share of the life of a plant or of meat that is painted, in percent, so that the ground stays behind the bacteria. */
+    private static final int PAINT_PERCENT = 50;
+    /** How much the picture of a bacterium turns in a tick, in radians: the bacterium itself turns at once. */
+    private static final float SWING = 0.3f;
     private static final float RADIUS = 1.15f;
     private static final int SPIKE = 0xF4EFE0;
     private int width;
@@ -43,12 +30,13 @@ final class Painter {
     private int[] pixels = {};
     private int[] ground = {};
 
-    float cameraX = Simulation.WIDTH / 2f;
-    float cameraY = Simulation.HEIGHT / 2f;
+    float cameraX = World.WIDTH / 2f;
+    float cameraY = World.HEIGHT / 2f;
     /** Pixels per cell. */
     float zoom = 2;
     Mode mode = Mode.DIET;
     Organism selected;
+    private long paintedTick;
     /** If there is one, who does not have it is dimmed. */
     Trait highlight;
 
@@ -62,50 +50,56 @@ final class Painter {
         return pixels;
     }
 
-    void paint(Simulation simulation) {
-        paintGround(simulation.world);
+    void paint(World world) {
+        paintGround(world.cells);
+        for (Organism o : world.getBacteria()) {
+            swing(o, world.getTick() - paintedTick);
+        }
+        paintedTick = world.getTick();
         // Each band draws everybody, clipped to its own rows: same picture, all the cores.
         int bands = Math.min(16, height);
         IntStream.range(0, bands).parallel().forEach(band -> {
             int low = band * height / bands;
             int high = (band + 1) * height / bands;
-            for (Organism o : simulation.getOrganisms()) {
-                stamp(simulation, o, low, high);
+            for (Organism o : world.getBacteria()) {
+                stamp(world, o, low, high);
             }
         });
         if (selected != null && !selected.dead) {
-            float x = screenX(simulation.world, selected.x);
-            float y = screenY(simulation.world, selected.y);
+            float x = screenX(selected.getX() + 0.5f);
+            float y = screenY(selected.getY() + 0.5f);
             ring(x, y, (selected.getLength() / 2 + 3) * zoom, 1.4f, 0xFFFFFF, 0.9f);
         }
     }
 
     // ---- The ground -------------------------------------------------------------------------
 
-    /** Pale while it is short, in full colour once it is grown: the same heights that matter to a fine nose. */
-    static int getLeaf(int kind, int mass) {
-        int height = 256 * (mass - Simulation.TENDER) / (Simulation.TOUGH - Simulation.TENDER);
-        return mix(SHORT[kind], PASTURE[kind], Math.max(0, Math.min(256, height)));
+    /** The colour of the empty grid mixed towards that of the meat of a cell, or of its plant if there is none. */
+    private static int groundColor(CellGrid cells, int x, int y) {
+        int meat = cells.meatAt(x, y);
+        int life = meat != 0 ? meat : cells.lifeAt(x, y);
+        if (life == 0) {
+            return rgb(Palette.BACKGROUND.getBytes());
+        }
+        return mix(rgb(Palette.BACKGROUND.getBytes()),
+                rgb(meat != 0 ? Palette.PINK.getBytes() : Palette.MATRIX[cells.plantAt(x, y)]),
+                256 * life * PAINT_PERCENT / 100 / CellGrid.MAX_INTENSITY);
     }
 
-    private void paintGround(World world) {
-        if (ground.length != world.width * world.height) {
-            ground = new int[world.width * world.height];
+    /** A colour in BGRA bytes as one number. */
+    static int rgb(byte[] color) {
+        return (color[2] & 0xFF) << 16 | (color[1] & 0xFF) << 8 | color[0] & 0xFF;
+    }
+
+    private void paintGround(CellGrid cells) {
+        int columns = cells.columns();
+        int rows = cells.rows();
+        if (ground.length != columns * rows) {
+            ground = new int[columns * rows];
         }
-        IntStream.range(0, world.height).parallel().forEach(y -> {
-            for (int cell = y * world.width; cell < (y + 1) * world.width; cell++) {
-                int color = BARE;
-                for (int kind = 0; kind < Food.PLANTS; kind++) {
-                    color = mix(color, SOWN[kind], Math.min(256, 90 * world.getSeeds(cell, kind)));
-                }
-                color = mix(color, MANURE, Math.min(200, 2 * world.getManure(cell)));
-                int mass = world.getPlant(cell);
-                if (mass > 0) {
-                    int kind = world.getSpecies(cell);
-                    int leaf = getLeaf(kind, mass);
-                    color = mix(color, world.isOld(cell) ? mix(leaf, STRAW, 160) : leaf, Math.min(256, 100 + 3 * mass));
-                }
-                ground[cell] = mix(color, CARRION, Math.min(200, world.getMeat(cell)));
+        IntStream.range(0, rows).parallel().forEach(y -> {
+            for (int x = 0; x < columns; x++) {
+                ground[y * columns + x] = groundColor(cells, x, y);
             }
         });
         // Every pixel is blended from the four cells around it, in 256ths.
@@ -116,15 +110,15 @@ final class Painter {
             float u = cameraX + (x - width / 2f + 0.5f) / zoom - 0.5f;
             int cell = (int) Math.floor(u);
             across[x] = (int) ((u - cell) * 256);
-            left[x] = Math.floorMod(cell, world.width);
-            right[x] = Math.floorMod(cell + 1, world.width);
+            left[x] = Math.floorMod(cell, columns);
+            right[x] = Math.floorMod(cell + 1, columns);
         }
         IntStream.range(0, height).parallel().forEach(y -> {
             float v = cameraY + (y - height / 2f + 0.5f) / zoom - 0.5f;
             int cell = (int) Math.floor(v);
             int down = (int) ((v - cell) * 256);
-            int top = Math.floorMod(cell, world.height) * world.width;
-            int bottom = Math.floorMod(cell + 1, world.height) * world.width;
+            int top = Math.floorMod(cell, rows) * columns;
+            int bottom = Math.floorMod(cell + 1, rows) * columns;
             int pixel = y * width;
             for (int x = 0; x < width; x++) {
                 pixels[pixel++] = 0xFF000000 | mix(mix(ground[top + left[x]], ground[top + right[x]], across[x]),
@@ -143,27 +137,35 @@ final class Painter {
 
     // ---- The bacteria -----------------------------------------------------------------------
 
-    float screenX(World world, float x) {
-        return width / 2f + world.deltaX(cameraX, x) * zoom;
+    float screenX(float x) {
+        return width / 2f + CellGrid.delta(cameraX, x, World.WIDTH) * zoom;
     }
 
-    float screenY(World world, float y) {
-        return height / 2f + world.deltaY(cameraY, y) * zoom;
+    float screenY(float y) {
+        return height / 2f + CellGrid.delta(cameraY, y, World.HEIGHT) * zoom;
     }
 
-    private void stamp(Simulation simulation, Organism o, int low, int high) {
-        World world = simulation.world;
-        float x = screenX(world, o.x);
-        float y = screenY(world, o.y);
+    /** Turns the picture of a bacterium towards where it faces. */
+    private static void swing(Organism o, long ticks) {
+        Organism.Direction way = o.getDirection();
+        float goal = (float) Math.atan2(way.dy(), way.dx());
+        float off = Float.isNaN(o.heading) ? 0 : (float) Math.IEEEremainder(goal - o.heading, 2 * Math.PI);
+        float swing = SWING * ticks;
+        o.setHeading(Math.abs(off) <= swing || off == 0 ? goal : o.heading + Math.copySign(swing, off));
+    }
+
+    private void stamp(World world, Organism o, int low, int high) {
+        float x = screenX(o.getX() + 0.5f);
+        float y = screenY(o.getY() + 0.5f);
         float margin = 14 * zoom;
         // Near an edge of the torus it may show on both sides.
         for (int i = -1; i <= 1; i++) {
             for (int j = -1; j <= 1; j++) {
-                float px = x + i * world.width * zoom;
-                float py = y + j * world.height * zoom;
+                float px = x + i * World.WIDTH * zoom;
+                float py = y + j * World.HEIGHT * zoom;
                 if (px > -margin && py > low - margin && px < width + margin && py < high + margin) {
-                    float strength = highlight == null || highlight.isIn(o.genome) ? 1 : 0.15f;
-                    draw(o, px, py, zoom, color(o), strength, simulation.getTick(), low, high);
+                    float strength = highlight == null || highlight.isIn(o) ? 1 : 0.15f;
+                    draw(o, px, py, zoom, color(o), strength, world.getTick(), low, high);
                 }
             }
         }
@@ -171,7 +173,7 @@ final class Painter {
 
     int color(Organism o) {
         return switch (mode) {
-            case DIET -> dietColor(o.genome);
+            case DIET -> rgb(o.getColor());
             case ENERGY -> {
                 float full = o.getFullness();
                 yield full < 0.5f ? mix(0x5A2A83, 0xF0524F, (int) (512 * full))
@@ -181,53 +183,21 @@ final class Painter {
     }
 
     /**
-     * The colour is the genome. A carnivore is brown, and turns red with its genes of attack: little with the first,
-     * all with the fourth. A herbivore has the colour of its plant, or one halfway between those of two, and it is
-     * white only when it eats all three alike.
-     */
-    static int dietColor(Genome genome) {
-        if (genome.isCarnivore()) {
-            float fierceness = genome.getFierceness();
-            return mix(SCAVENGER, KILLER, (int) (256 * fierceness * fierceness));
-        }
-        int least = 0;
-        for (int plant = 1; plant < Food.PLANTS; plant++) {
-            least = genome.getDiet(plant) < genome.getDiet(least) ? plant : least;
-        }
-        // What is left of the other two once the part common to all three is taken away.
-        float common = genome.getDiet(least);
-        int one = (least + 1) % Food.PLANTS;
-        int other = (least + 2) % Food.PLANTS;
-        float first = genome.getDiet(one) - common;
-        float second = genome.getDiet(other) - common;
-        if (first + second < 1e-4f) {
-            return WHITE;
-        }
-        int main = first > second ? one : other;
-        int color = mix(PURE[main], BLEND[least], (int) (512 * Math.min(first, second) / (first + second)));
-        float evenness = 3 * common / (1 - genome.getMeat());
-        return mix(color, WHITE, (int) (256 * evenness * evenness * evenness));
-    }
-
-    /**
-     * A capsule with a bright wall and an inside that empties with the reserve. Meat eaters have a
+     * A capsule with a bright wall and an inside that empties with the energy. Meat eaters have a
      * heavier head and a thin tail, the more so the fiercer, only those with enough ADVANCE genes have a flagellum, longer the more
-     * they have, and genes of defence cover the wall with spikes, and those
-     * of smell give it two antennae: the shape tells the life.
+     * they have, and genes of defence cover the wall with spikes: the shape tells the life.
      */
     private void draw(Organism o, float x, float y, float scale, int color, float strength, long tick, int low,
             int high) {
-        float meat = o.body.isCarnivore() ? 0.4f + 0.8f * o.body.getFierceness() : 0;
+        float meat = Trait.HERBIVORE.isIn(o) ? 0
+                : 0.4f + 0.8f * Math.min(1, o.getAttacks() / (float) Organism.ATTACK_GENES_TO_RED);
         float radius = RADIUS * scale;
         float half = o.getLength() * scale / 2 - radius;
         float full = o.getFullness();
-        if (o.body.hasFlagellum()) {
+        if (o.isFlagellated()) {
             drawFlagellum(o, x - o.cos * half, y - o.sin * half, scale, color, strength * 0.75f, tick, low, high);
         }
-        if (o.body.getSmell() > 0) {
-            drawAntennae(o, x + o.cos * half, y + o.sin * half, scale, mix(color, 0xFFFFFF, 110), strength, tick, low, high);
-        }
-        int defence = o.body.getDefence();
+        int defence = o.getDefence();
         float spike = 1.1f * radius * getShow(defence);
 
         int inside = mix(0x0A0C12, color, (int) (60 + 150 * full));
@@ -306,40 +276,17 @@ final class Painter {
 
     private void drawFlagellum(Organism o, float x, float y, float scale, int color, float strength, long tick,
             int low, int high) {
-        float length = (3 + Math.min(7, 0.7f * (o.body.getThrust() - Genome.FLAGELLUM))) * scale;
+        float length = (3 + Math.min(7, 0.7f * (o.getAdvances() - Organism.FLAGELLUM_ADVANCES))) * scale;
         float thickness = Math.max(0.7f, 0.17f * scale);
         float step = Math.max(0.7f, thickness * 0.8f);
-        // The beat follows the clock and the pace, so it stops with the world.
-        float beat = tick * (0.15f + 0.6f * o.speed) + o.id;
+        // The beat follows the clock, so it stops with the world.
+        float beat = tick * 0.35f + o.getId();
         for (float at = 0; at < length; at += step) {
             float away = at / scale;
             float wave = (float) Math.sin(away * 1.7f - beat) * Math.min(1, away * 0.5f) * 0.75f * scale;
             float px = x - o.cos * (at + RADIUS * scale * 0.8f) - o.sin * wave;
             float py = y - o.sin * (at + RADIUS * scale * 0.8f) + o.cos * wave;
             dot(px, py, thickness, color, strength * (1 - 0.6f * at / length), low, high);
-        }
-    }
-
-    /** Two curved feelers with a knob, on both sides of the head: the finer the smell, the longer. */
-    private void drawAntennae(Organism o, float x, float y, float scale, int color, float strength, long tick,
-            int low, int high) {
-        float show = getShow(o.body.getSmell());
-        float length = (0.5f + 2.9f * show) * scale;
-        strength *= 0.2f + 0.8f * Math.min(1, 2 * show);
-        float thickness = Math.max(0.6f, 0.13f * scale);
-        float step = Math.max(0.6f, thickness * 0.8f);
-        for (int side = -1; side <= 1; side += 2) {
-            float angle = o.heading + side * (0.45f + 0.12f * (float) Math.sin(tick * 0.11f + o.id + side));
-            float px = x + RADIUS * scale * 0.8f * (float) Math.cos(angle);
-            float py = y + RADIUS * scale * 0.8f * (float) Math.sin(angle);
-            for (float at = 0; at < length; at += step) {
-                dot(px, py, thickness, color, strength, low, high);
-                // They bend outwards.
-                float bend = angle + side * 0.8f * at / length;
-                px += step * (float) Math.cos(bend);
-                py += step * (float) Math.sin(bend);
-            }
-            dot(px, py, Math.max(0.9f, 0.3f * scale) * Math.min(1, 0.4f + show), color, strength, low, high);
         }
     }
 
@@ -376,11 +323,10 @@ final class Painter {
     /** Just one bacterium on a plain background, heading right. */
     void portrait(Organism o, int background, long tick) {
         Arrays.fill(pixels, 0xFF000000 | background);
-        Organism copy = new Organism(o.id, null, null, o.genome, o.body, o.born);
-        copy.reserve = o.reserve;
-        copy.speed = o.dead ? 0 : o.speed;
+        Organism copy = new Organism(o.getGenome(), o.getId(), 0, 0);
+        copy.setEnergy(o.getEnergy());
         copy.setHeading(0);
         float scale = height / 5.2f;
-        draw(copy, width * 0.54f, height / 2f, scale, dietColor(o.genome), 1, o.dead ? 0 : tick, 0, height);
+        draw(copy, width * 0.54f, height / 2f, scale, rgb(o.getColor()), 1, o.dead ? 0 : tick, 0, height);
     }
 }

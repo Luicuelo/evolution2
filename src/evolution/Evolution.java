@@ -42,7 +42,7 @@ public class Evolution extends Application {
     private final Label seedLabel = new Label();
     private final Label rate = new Label();
 
-    private Simulation simulation;
+    private World world;
     private long seed;
     private boolean running = true;
     private long last;
@@ -168,8 +168,8 @@ public class Evolution extends Application {
             long stop = System.nanoTime() + LIFE_NANOS;
             while (owed >= 8 * TICK_NANOS) {
                 owed -= 8 * TICK_NANOS;
-                simulation.tick();
-                history.sample(simulation);
+                world.tick();
+                history.sample(world);
                 if (System.nanoTime() > stop) {
                     // It cannot keep up with the speed asked for: time is lost, not piled up.
                     owed = 0;
@@ -177,28 +177,28 @@ public class Evolution extends Application {
             }
         }
         // With the world stopped there is nothing to paint, but what the user asks for.
-        boolean lived = simulation.getTick() != shownTick;
+        boolean lived = world.getTick() != shownTick;
         if (lived || view.isMoving()) {
-            shownTick = simulation.getTick();
+            shownTick = world.getTick();
             view.paint();
         }
         if (lived && (!running || frame++ % 6 == 0)) {
             showPanels();
         } else if (lived && view.painter.selected != null) {
             // Its genes light up tick by tick.
-            inspector.show(view.painter.selected, simulation, dashboard.getShown());
+            inspector.show(view.painter.selected, world, dashboard.getShown());
         }
         if (now - rateSince > 1_000_000_000L) {
-            rate.setText(running ? Math.round((simulation.getTick() - rateTick) * 1e9 / (now - rateSince))
+            rate.setText(running ? Math.round((world.getTick() - rateTick) * 1e9 / (now - rateSince))
                     + " ticks/s" : "paused");
             rateSince = now;
-            rateTick = simulation.getTick();
+            rateTick = world.getTick();
         }
     }
 
     private void showPanels() {
-        dashboard.show(simulation, history);
-        inspector.show(view.painter.selected, simulation, dashboard.getShown());
+        dashboard.show(world, history);
+        inspector.show(view.painter.selected, world, dashboard.getShown());
     }
 
     private void highlight(Trait trait) {
@@ -216,8 +216,8 @@ public class Evolution extends Application {
     }
 
     private void step() {
-        simulation.tick();
-        history.sample(simulation);
+        world.tick();
+        history.sample(world);
     }
 
     // ---- Worlds -----------------------------------------------------------------------------
@@ -233,10 +233,10 @@ public class Evolution extends Application {
 
     private void restart(long seed) {
         this.seed = seed;
-        simulation = new Simulation(seed);
+        world = new World(seed);
         history.clear();
-        history.sample(simulation);
-        view.setSimulation(simulation);
+        history.sample(world);
+        view.setWorld(world);
         seedLabel.setText("seed " + seed);
         rateTick = 0;
         owed = 0;
@@ -246,9 +246,9 @@ public class Evolution extends Application {
 
     /** Falls anywhere. The world is no longer the one of its seed, and the label says so. */
     private void meteorite() {
-        float x = (float) Math.random() * Simulation.WIDTH;
-        float y = (float) Math.random() * Simulation.HEIGHT;
-        simulation.meteorite(x, y, METEORITE);
+        float x = (float) Math.random() * World.WIDTH;
+        float y = (float) Math.random() * World.HEIGHT;
+        world.simulation.meteorite(world.cells, x, y, METEORITE);
         view.flash(x, y, METEORITE);
         shownTick = -1;
         seedLabel.setText("seed " + seed + " (altered)");

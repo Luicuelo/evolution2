@@ -1,403 +1,528 @@
 package evolution;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.stream.IntStream;
+import java.util.Random;
 
-/** The life on the ground. A seed always gives the same story. */
+import evolution.Genome.Action;
+import evolution.Genome.Stimulus;
+
+/**
+ * The bacteria. Every {@link #TICKS_PER_TURN} ticks each of them reads its chromosomes, queues the
+ * actions of those whose stimulus holds, and then runs one action per tick. When no chromosome of
+ * the turn has anything to do, it runs its default chromosome instead. Energy is the fade of the
+ * bacterium: it falls with time and with every action, rises with every plant or piece of meat eaten,
+ * and pays every split attempt and the 175 of the division, which with the 5 of the attempt is
+ * what the child is born with, so a birth neither makes nor destroys energy. A bacterium that
+ * splits with little to spare comes out of it with a single point and dies on the next turn
+ * charge, which is the price of the child and not a bug. With a neighbour it splits sexually; on
+ * its own it can still split by fission, rarely, being its own two parents. A bacterium that dies
+ * leaves meat where it was anchored.
+ *
+ * <p>The world is closed: the column past the right edge is the first one and the row past the
+ * bottom edge is the top one, so a bacterium never finds a wall. Everything that looks around an
+ * anchor or steps away from it goes round the edges, and it measures the shorter of the two ways
+ * round between two cells.
+ */
 final class Simulation {
-    static final int WIDTH = 800;
-    static final int HEIGHT = 800;
-    /** Every bacterium looks around and reads its genes once in this many ticks. */
-    static final int TURN_TICKS = 12;
+    /** Ticks of one turn: the chromosomes are read at the start and one action runs per tick. */
+    private static final int TICKS_PER_TURN = 10;
+    /** Ticks between two generations of the background plants, which keep their own clock. */
+    private static final int TICKS_PER_GENERATION = 25;
+    /** Plant generations grown before the bacteria are put down, so they land on a living world. */
+    private static final int PLANT_WARM_UP = 400;
+    /** Energy a bacterium spends every turn only by living. */
+    private static final int ENERGY_PER_TURN = 2;
+    /**
+     * Energy the child of a split is born with: the 175 of the division plus the 5 of the attempt,
+     * so what the parent paid to try is not lost but handed to the child and a birth neither makes
+     * nor destroys energy.
+     */
+    private static final int CHILD_ENERGY = 180;
+    /** Units of life that make one unit of energy, so a plant is worth a few meals. */
+    private static final int LIFE_PER_ENERGY = 1;
+    /**
+     * Energy a cell of plant gives for every unit of the life the genome can use, over the unit of
+     * {@link #LIFE_PER_ENERGY}: five per cent more, so that a world has a little more to eat
+     * before the first corpse and the bacteria take less to get going.
+     */
+    private static final float PLANT_WORTH = 1.05f;
+    /**
+     * Share of the life of meat that turns into energy when a bacterium eats it. A mouthful of one
+     * cell of 127 life gives 152, over the 133 a grown plant gives to a genome fit for it, so a
+     * herbivore that comes across a corpse eats well and a carnivore eats better on meat than on
+     * the plants it gives up. What a dead one leaves is not fixed: the cells carry half the life of
+     * a plant less the share of carnivore of the dead bacterium, so a corpse of four cells of a
+     * herbivore is worth 580 and the single cell of a carnivore at half is worth 77, and the corpse
+     * of a pure carnivore is worth nothing at all. That is what stops a world of carnivores: the
+     * more of them there are, the less there is to eat on their own dead. It was 1.4 and it is 1.2
+     * since 2026-12-16.
+     */
+    private static final float MEAT_WORTH = 1.2f;
+    /** Energy an attack takes away from each bacterium it hurts. */
+    private static final int ATTACK_DAMAGE = 120;
+    /**
+     * Cells around the anchor where the plants and the meat are looked for, as food and as
+     * stimuli, and where an attack reaches: five by five cells.
+     */
+    private static final int FOOD_INFLUENCE = 2;
+    /**
+     * Cells around the anchor where a stimulus that watches bacteria is looked for, being alone
+     * included: nine by nine cells. It was two and it is four since 2026-12-19.
+     */
+    private static final int BACTERIUM_INFLUENCE = 4;
+    /**
+     * Share of carnivore from which a bacterium counts as a carnivore and not a herbivore, which
+     * also decides whose corpse is the small one and whom an attack leaves alone. It is four and a
+     * half tenths since 2026-12-19, where it was half for a pass the same day and four tenths
+     * before that: the bar decides how wide the carnivore side of the divide is, so the ones
+     * between the two bars pair with them and are no longer hurt by an attack, at the price of
+     * leaving the small corpse of one cell instead of the four of a herbivore.
+     */
+    static final float CARNIVORE_SHARE = 0.45f;
+    /**
+     * Chance, in percent, that a bacterium with no partner splits on its own: fission is rare, so
+     * a lonely lineage grows slowly instead of exploding. It was one and it is two since
+     * 2026-12-14, because the one was not enough to bring the carnivores back: a lone lineage of
+     * fifteen tries a turn comes off about one turn in seven at one and about one in four at two.
+     */
+    private static final int FISSION_PERCENT = 2;
+    /**
+     * Energy a split attempt takes away, whatever comes of it: a third of a mouthful. A split is
+     * tried once per gene that queues it, so without this the extra attempts of a long run of
+     * splits cost nothing and every one of them is another free die of fission; with it, a genome
+     * pays for the attempts it makes and not only for the child it gets. It was eight and before
+     * that fifteen, and it is five because a lone carnivore has no partner and only splits by
+     * fission, so it pays many attempts that come to nothing: at five a full bacterium fits
+     * fifteen tries in a turn.
+     */
+    private static final int ATTEMPT_COST = 5;
+    /** Share of the cost of an advance that a flagellated bacterium pays: a fifth less. */
+    private static final float FLAGELLUM_MOVE_SHARE = 0.8f;
+    /** Share of the energy of a meal that a flagellated bacterium gets: a fifth less. */
+    private static final float FLAGELLUM_EAT_SHARE = 0.8f;
+    /** Share of the living cost that a flagellated bacterium pays: a fifth less. */
+    private static final float FLAGELLUM_LIVING_SHARE = 0.8f;
+    /**
+     * What each gene of defence does, besides halving the wounds: energy it takes away from whoever attacks, energy it
+     * costs to live a turn and energy it costs to advance. They are those of the defence of the branch intento-2 in the
+     * proportion they had there to an attack, to living and to an advance.
+     */
+    private static final float SPIKE_DAMAGE = 2.4f;
+    private static final float SPIKE_LIVING = 0.6f;
+    private static final float SPIKE_MOVING = 0.7f;
+    /** Bacteria the world starts with. */
+    private static final int BACTERIA = 200;
+    /** Cells tried to find a plant for a bacterium to be born on before taking any cell. */
+    private static final int PLANT_TRIES = 5000;
+    /** Direction to face for a target, by row and column of the sign of its offsets. */
+    private static final Organism.Direction[][] TOWARDS = {
+            {Organism.Direction.NW, Organism.Direction.N, Organism.Direction.NE},
+            {Organism.Direction.W, null, Organism.Direction.E},
+            {Organism.Direction.SW, Organism.Direction.S, Organism.Direction.SE}};
+    /**
+     * Order the chromosomes are read at the start of a turn: the specific plants — yellow, green
+     * and blue — first, then any plant, and the rest in the order of their ordinals. So when a
+     * genome carries both the chromosome of a colour and the one of any plant, the actions of the
+     * colour are queued first and reach the food before the ones of any plant.
+     */
+    private static final Stimulus[] READING = {
+            Stimulus.YELLOW, Stimulus.GREEN, Stimulus.BLUE, Stimulus.PLANT,
+            Stimulus.MEAT, Stimulus.BACTERIUM, Stimulus.HERBIVORE, Stimulus.PREDATOR,
+            Stimulus.ALONE, Stimulus.NONE};
 
-    private static final int FOUNDERS = 150;
-    private static final int FOUNDER_RESERVE = 1500;
-    /** Every how many ticks the wind brings a bacterium with its handful of seeds, and the least it can come with. */
-    private static final int COLONIST = 700;
-    private static final int COLONIST_RESERVE = 1000;
-
-    /** Units per tick of being alive. */
-    private static final int BASAL = 10;
-    /** The same for a carnivore, which idles between meals: without it hunters starve where prey is scarce. */
-    private static final int CARNIVORE_BASAL = 4;
-    /** Age in ticks at which being alive costs twice as much; it keeps growing by the square. */
-    private static final float OLD_AGE = 1500;
-
-    /** What EAT takes from each of the cells around, for who eats nothing else. */
-    private static final int GRAZE_BITE = 400;
-    private static final int MEAT_BITE = 500;
-    /** Side of the square of cells a mouth covers: one bite clears it, and two or three make a child. */
-    private static final int MOUTH = 5;
-    /** Seeds in each of those bites. */
-    private static final float SEED_BITE = 8;
-    /** The part of what is eaten that stays in the body; the rest is manure. */
-    private static final float PLANT_KEPT = 0.5f;
-    private static final float MEAT_KEPT = 0.75f;
-
-    /** Speed given by one ADVANCE, and the part of it left after a tick. */
-    private static final float PUSH = 0.60f;
-    private static final float GLIDE = 0.88f;
-    private static final float SPEED_MAX = 2.2f;
-    /** How much the body can turn in a tick, and how much TURN_LEFT and TURN_RIGHT ask for. */
-    private static final float SWING = 0.30f;
-    private static final float QUARTER = (float) (Math.PI / 4);
-    private static final float TURN_AROUND = (float) (2 * Math.PI);
-
-    /** How far bacteria are seen, and how far food is smelled. */
-    static final float SIGHT = 11;
-    private static final float NOSE = 7;
-    /** Each gene of smell reaches as far again, up to this many. */
-    private static final int MAX_RINGS = 3;
-    /** How strong a food must smell to be felt. What is not felt is not eaten: grass is grazed down to this. */
-    private static final float PLANT_SCENT = 0.08f;
-    /** Each gene of smell halves that for plants, and wastes this part of what is eaten of fully grown ones. */
-    private static final float FINE_GUT = 0.15f;
-    /** Plant from which a stalk starts to be tough, and at which it is fully grown. */
-    static final int TENDER = 200;
-    static final int TOUGH = 600;
-    private static final float MEAT_SCENT = 0.10f;
-
-    /** What a body must digest of a food to count on it: with none of those at hand, there is nothing here. */
-    private static final float EDIBLE = 0.25f;
-
-    private static final float REACH = 6;
-    private static final int DAMAGE = 2000;
-
-    /** Each gene of defence halves the wounds, hurts who bites, and makes living and moving dearer. */
-    private static final int SPIKE_DAMAGE = 40;
-    private static final float SPIKE_LIVING = 3;
-    private static final int SPIKE_MOVING = 5;
-
-    /** What living and moving cost with a flagellum, and what stays of a meal: it goes far, and eats worse. */
-    private static final float FLAGELLUM_COST = 0.8f;
-    private static final float FLAGELLUM_KEPT = 0.8f;
-
-    private static final int BUCKET = 8;
-
-    final World world;
-    private final Dice dice;
-    private final boolean neutral;
-    private final List<Organism> organisms = new ArrayList<>();
-    private final List<Organism> newborn = new ArrayList<>();
-    /** The bacteria sorted by bucket: those of bucket b are from first[b] to first[b + 1]. */
-    private Organism[] near = {};
-    private float[] nearX = {};
-    private float[] nearY = {};
-    private final int[] first = new int[(WIDTH / BUCKET) * (HEIGHT / BUCKET) + 1];
-    private final int[] filled = new int[first.length];
-
-    private long tick;
-    private long lastId;
+    private final Random random;
+    private final List<Organism> bacteria = new ArrayList<>();
+    /** Children born since the world started: over the population, the turns the world has taken. */
     private long births;
-    private long starved;
-    private long killed;
-    private long impaled;
+    /** The tick going on, to tell the age of the bacteria. */
+    private long now;
+    /** Number the next bacterium will get: every creature of the world has one of its own. */
+    private long nextId = 1;
+    /** Sums of the share of blue plant and of carnivore of the living bacteria, kept up to date. */
+    private double sumBlue;
+    private double sumCarnivore;
+    /** Sums of the share of blue plant and of carnivore of every child ever born. */
+    private double bornBlue;
+    private double bornCarnivore;
+    /** Cell of the nearest target found by {@link #find}, kept here so that a search does not allocate. */
+    private int targetX;
+    private int targetY;
 
-    Simulation(long seed) {
-        this(seed, false);
+    /**
+     * @param random the one source of chance of the simulation, injected so that a run can be
+     *               seeded and repeated
+     */
+    Simulation(Random random) {
+        this.random = random;
     }
 
-    /** In a neutral world genes are inherited and mutate but do nothing: the measure of chance. */
-    Simulation(long seed, boolean neutral) {
-        this(seed, neutral, World.LAND);
-    }
-
-    Simulation(long seed, boolean neutral, float land) {
-        this.neutral = neutral;
-        dice = new Dice(seed);
-        world = new World(WIDTH, HEIGHT, land, dice);
-        Genome ancestor = Genome.ancestor(world.getWidest());
-        for (int i = 0; i < FOUNDERS; i++) {
-            Organism founder = new Organism(++lastId, null, null, ancestor, ancestor, 0);
-            do {
-                founder.x = dice.unit() * WIDTH;
-                founder.y = dice.unit() * HEIGHT;
-            } while (!isPasture(founder, world.getWidest()));
-            founder.goal = dice.unit() * TURN_AROUND;
-            founder.setHeading(founder.goal);
-            founder.reserve = FOUNDER_RESERVE;
-            organisms.add(founder);
+    void initialize(CellGrid cells) {
+        for (int generation = 0; generation < PLANT_WARM_UP; generation++) {
+            cells.grow(random);
         }
-        arrange();
-    }
-
-    private boolean isPasture(Organism o, Food food) {
-        int cell = world.cell((int) o.x, (int) o.y);
-        return world.getPlant(cell) > 0 && world.getSpecies(cell) == food.ordinal();
-    }
-
-    // ---- The clock --------------------------------------------------------------------------
-
-    void tick() {
-        world.grow(tick, dice);
-        if (world.windy && tick % COLONIST == COLONIST - 1) {
-            land();
+        Organism.Direction[] directions = Organism.Direction.values();
+        for (int i = 0; i < BACTERIA; i++) {
+            Organism bacterium = new Organism(Genome.random(random), nextId++, 0, 0);
+            bacterium.setDirection(directions[random.nextInt(directions.length)]);
+            place(cells, bacterium);
+            cells.addOrganism(bacterium);
+            bacteria.add(bacterium);
+            count(bacterium);
         }
-        // Looking only reads the world and only writes in who looks: the order does not matter.
-        IntStream.range(0, organisms.size()).parallel().mapToObj(organisms::get)
-                .filter(o -> (tick + o.id) % TURN_TICKS == 0).forEach(this::startTurn);
-        for (Organism organism : organisms) {
-            if (!organism.dead) {
-                live(organism);
+    }
+
+    /**
+     * One tick: every {@link #TICKS_PER_TURN} ticks a new turn starts and every tick each
+     * bacterium runs one action of the turn.
+     */
+    void step(CellGrid cells, long iterations) {
+        now = iterations;
+        if (iterations % TICKS_PER_GENERATION == 0) {
+            cells.grow(random);
+        }
+        if (iterations % TICKS_PER_TURN == 0) {
+            startTurn(cells);
+        }
+        for (int i = 0; i < bacteria.size(); i++) {
+            Organism bacterium = bacteria.get(i);
+            bacterium.startTick();
+            if (!act(cells, bacterium)) {
+                bacteria.remove(i--);
+                bury(cells, bacterium);
             }
         }
-        organisms.addAll(newborn);
-        newborn.clear();
-        organisms.removeIf(organism -> organism.dead);
-        arrange();
-        tick++;
     }
 
-    /** So that no world is dead for good, now and then one like the founders comes with the wind, on what it eats. */
-    private void land() {
-        int cell = world.blow(dice);
-        int matter = world.dig(cell, Organism.BODY + COLONIST_RESERVE);
-        if (matter < Organism.BODY + COLONIST_RESERVE) {
-            world.addSoil(cell, matter);
-            return;
-        }
-        Genome genome = Genome.ancestor(Food.ALL[world.getSpecies(cell)]);
-        Organism colonist = new Organism(++lastId, null, null, genome, genome, tick);
-        colonist.x = cell % WIDTH;
-        colonist.y = cell / WIDTH;
-        colonist.goal = dice.unit() * TURN_AROUND;
-        colonist.setHeading(colonist.goal);
-        colonist.reserve = COLONIST_RESERVE;
-        organisms.add(colonist);
-    }
-
-    /** Sorts everybody by bucket into plain arrays: neighbours are read all the time. */
-    private void arrange() {
-        int size = organisms.size();
-        if (near.length < size) {
-            near = new Organism[2 * size];
-            nearX = new float[2 * size];
-            nearY = new float[2 * size];
-        }
-        Arrays.fill(first, 0);
-        for (Organism o : organisms) {
-            first[bucket((int) o.x / BUCKET, (int) o.y / BUCKET) + 1]++;
-        }
-        for (int i = 1; i < first.length; i++) {
-            first[i] += first[i - 1];
-        }
-        // Filled from the end of each bucket, which leaves first[] at the start of every one.
-        for (int i = 0; i < size; i++) {
-            Organism o = organisms.get(i);
-            int bucket = bucket((int) o.x / BUCKET, (int) o.y / BUCKET);
-            int place = first[bucket + 1] - 1 - filled[bucket]++;
-            near[place] = o;
-            nearX[place] = o.x;
-            nearY[place] = o.y;
-        }
-        Arrays.fill(filled, 0);
-        Arrays.fill(near, size, near.length, null);
-    }
-
-    private static int bucket(int x, int y) {
-        return Math.floorMod(y, HEIGHT / BUCKET) * (WIDTH / BUCKET) + Math.floorMod(x, WIDTH / BUCKET);
-    }
-
-    private void live(Organism o) {
-        // The genes of a turn are spread over its ticks: the longer the chains, the busier the life.
-        o.startTick();
-        for (int i = (o.getOrders() + TURN_TICKS - 1) / TURN_TICKS; i > 0 && o.reserve > 0; i--) {
-            int order = o.takeOrder();
-            if (order >= 0) {
-                obey(o, Organism.getStimulus(order), o.body.get(Organism.getStimulus(order), Organism.getPlace(order)));
+    /**
+     * Charges the turn and reads the chromosomes again. A bacterium that finds nothing to sense
+     * runs its default chromosome, the one for no stimulus, so it is never left standing still.
+     */
+    private void startTurn(CellGrid cells) {
+        for (int i = 0; i < bacteria.size(); i++) {
+            Organism bacterium = bacteria.get(i);
+            float living = ENERGY_PER_TURN + SPIKE_LIVING * bacterium.getDefence();
+            if (bacterium.isFlagellated()) {
+                living *= FLAGELLUM_LIVING_SHARE;
             }
-        }
-        if (o.dead) {
-            // On the spikes of its prey.
-            return;
-        }
-        float off = o.goal - o.heading;
-        if (off != 0) {
-            o.setHeading(Math.abs(off) <= SWING ? o.goal : o.heading + Math.copySign(SWING, off));
-        }
-        o.x = world.wrapX(o.x + o.cos * o.speed);
-        o.y = world.wrapY(o.y + o.sin * o.speed);
-        o.speed *= GLIDE;
-        float age = (tick - o.born) / OLD_AGE;
-        int basal = o.body.isCarnivore() ? CARNIVORE_BASAL : BASAL;
-        burn(o, dice.round((basal + SPIKE_LIVING * o.body.getDefence()) * (1 + age * age) * getThrift(o)));
-        if (o.reserve <= 0) {
-            starved++;
-            die(o);
-        }
-    }
-
-    private static float getThrift(Organism o) {
-        return o.body.hasFlagellum() ? FLAGELLUM_COST : 1;
-    }
-
-    /** Spends reserve, which goes back to the ground. */
-    private void burn(Organism o, int amount) {
-        int spent = Math.min(o.reserve, amount);
-        o.reserve -= spent;
-        world.addSoil(world.cell((int) o.x, (int) o.y), spent);
-    }
-
-    /** The flesh of a carnivore is no good but for the grass: they cannot live on their own dead. */
-    private void die(Organism o) {
-        o.dead = true;
-        if (o.body.isCarnivore()) {
-            world.dropManure(o.x, o.y, Organism.BODY + o.reserve);
-        } else {
-            world.dropMeat(o.x, o.y, Organism.BODY + o.reserve);
-        }
-        o.reserve = 0;
-    }
-
-    // ---- Senses -----------------------------------------------------------------------------
-
-    /** Finds out what there is around, and lines up the chains that answer to it. */
-    private void startTurn(Organism o) {
-        o.forget();
-        boolean fed = false;
-        for (Food food : Food.ALL) {
-            Stimulus stimulus = Stimulus.ALL[food.ordinal()];
-            if (stimulus.isFeltBy(o.body.isCarnivore()) && smell(o, food.ordinal())) {
-                o.obey(stimulus);
-                fed |= o.body.getDigestion(food.ordinal()) >= EDIBLE;
+            bacterium.setEnergy(bacterium.getEnergy() - living);
+            if (bacterium.getEnergy() <= 0) {
+                bacteria.remove(i--);
+                bury(cells, bacterium);
+                continue;
             }
-        }
-        seeOthers(o);
-        if (o.mate != null) {
-            o.obey(Stimulus.MATE);
-        } else {
-            o.obey(Stimulus.ALONE);
-        }
-        if (o.stranger != null) {
-            o.obey(o.body.isCarnivore() ? Stimulus.PREY : Stimulus.HUNTER);
-        }
-        if (!fed && !(o.body.isCarnivore() && o.stranger != null)) {
-            o.obey(Stimulus.NOTHING);
-        }
-    }
-
-    /** Smells a food here and at eight places around, or more and farther with antennae; it keeps the strongest. */
-    private boolean smell(Organism o, int food) {
-        boolean seeds = food < Food.PLANTS && o.body.eatsSeeds();
-        float best = world.getSmell(food, o.x, o.y, seeds);
-        o.foodX[food] = o.x;
-        o.foodY[food] = o.y;
-        int rings = food < Food.PLANTS ? 1 + Math.min(MAX_RINGS, o.body.getSmell()) : 1;
-        for (int i = 0; i < 8 * rings; i++) {
-            // Straight ahead first, and then to both sides: on a tie, the least turn. The nearest places come first.
-            float angle = o.heading + (i % 8 + 1) / 2 * QUARTER * (i % 2 == 0 ? 1 : -1);
-            float away = NOSE * (1 + i / 8);
-            float x = o.x + away * (float) Math.cos(angle);
-            float y = o.y + away * (float) Math.sin(angle);
-            float scent = world.getSmell(food, x, y, seeds);
-            if (scent > best) {
-                best = scent;
-                o.foodX[food] = x;
-                o.foodY[food] = y;
-            }
-        }
-        return best > (food == Food.MEAT.ordinal() ? MEAT_SCENT : PLANT_SCENT / (1 << o.body.getSmell()));
-    }
-
-    private void seeOthers(Organism o) {
-        o.mate = null;
-        o.stranger = null;
-        float nearestMate = SIGHT * SIGHT;
-        float nearestStranger = SIGHT * SIGHT;
-        boolean carnivore = o.body.isCarnivore();
-        int bucketX = (int) o.x / BUCKET;
-        int bucketY = (int) o.y / BUCKET;
-        for (int i = 0; i < 25; i++) {
-            int bucket = bucket(bucketX + i % 5 - 2, bucketY + i / 5 - 2);
-            for (int place = first[bucket]; place < first[bucket + 1]; place++) {
-                // Places are those of the start of the tick, which is near enough.
-                float dx = world.deltaX(o.x, nearX[place]);
-                float dy = world.deltaY(o.y, nearY[place]);
-                float square = dx * dx + dy * dy;
-                if (square >= nearestMate && square >= nearestStranger) {
-                    continue;
-                }
-                Organism other = near[place];
-                if (other == o) {
-                    continue;
-                }
-                if (other.body.isCarnivore() == carnivore) {
-                    if (square < nearestMate) {
-                        nearestMate = square;
-                        o.mate = other;
-                    }
-                } else if (square < nearestStranger) {
-                    nearestStranger = square;
-                    o.stranger = other;
+            bacterium.startTurn();
+            boolean queued = false;
+            Chromosome[] chromosomes = bacterium.getGenome().chromosomes();
+            for (Stimulus stimulus : READING) {
+                Chromosome chromosome = chromosomes[stimulus.ordinal()];
+                // An empty chromosome queues nothing, so it is not a turn either: the default run,
+                // and not a bacterium standing still, is what a genome with no gene for what it
+                // sees falls back on.
+                if (chromosome.size() > 0
+                        && senses(cells, bacterium, stimulus)) {
+                    bacterium.queue(chromosome);
+                    queued = true;
                 }
             }
+            if (!queued) {
+                bacterium.queue(bacterium.getGenome().chromosomes()[Stimulus.NONE.ordinal()]);
+            }
+            bacterium.shareTurn(TICKS_PER_TURN);
+            bacterium.setAim(aim(cells, bacterium));
         }
     }
 
-    // ---- Actions ----------------------------------------------------------------------------
+    /** Takes a bacterium that just died off the world and leaves its meat. */
+    private void bury(CellGrid cells, Organism bacterium) {
+        bacterium.dead = true;
+        cells.removeOrganism(bacterium);
+        uncount(bacterium);
+        dropMeat(cells, bacterium);
+    }
 
-    private void obey(Organism o, Stimulus cause, Action action) {
-        if (action == Action.ATTACK && !isInReach(o, o.stranger)) {
-            return;
+    /**
+     * Leaves the meat of a bacterium that just died: four cells for a herbivore and one for a
+     * carnivore, every cell with half the life of a plant less the share of carnivore of the dead
+     * one, so that a world of carnivores runs out of food on its own corpses. A cell that already
+     * holds meat keeps the greater of the two lives, so a corpse never lowers the meat that was
+     * there.
+     */
+    private static void dropMeat(CellGrid cells, Organism bacterium) {
+        float carnivore = bacterium.getGenome().getCarnivore();
+        int side = carnivore >= CARNIVORE_SHARE ? 1 : 2;
+        int life = Math.round(CellGrid.MAX_INTENSITY / 2 * (1 - carnivore));
+        cells.dropMeat(bacterium.getX(), bacterium.getY(), side, life);
+    }
+
+    /**
+     * Runs the actions of the tick and answers whether the bacterium is still alive. A bacterium
+     * whose genome queues more actions than a turn has ticks runs several of them per tick, so
+     * that the whole queue of the turn is run before the turn ends.
+     */
+    private boolean act(CellGrid cells, Organism bacterium) {
+        int actions = bacterium.getActionsPerTick();
+        for (int done = 0; done < actions; done++) {
+            if (!run(cells, bacterium)) {
+                return false;
+            }
         }
-        if (action == Action.EAT && !hasBite(o)) {
-            return;
+        return true;
+    }
+
+    /** Runs one action of the turn and answers whether the bacterium is still alive. */
+    private boolean run(CellGrid cells, Organism bacterium) {
+        if (bacterium.getEnergy() <= 0) {
+            return false;               // an attack may have left it with nothing to act with
         }
-        burn(o, action != Action.ADVANCE ? action.cost
-                : dice.round((action.cost + SPIKE_MOVING * o.body.getDefence()) * getThrift(o)));
-        if (o.reserve <= 0) {
-            return;
+        Organism.Step step = bacterium.nextStep();
+        if (step == null) {
+            return true;                // the queue of the turn is over: nothing left to do
         }
-        switch (action) {
-            case EAT -> eat(o);
-            case ATTACK -> attack(o, o.stranger);
+        switch (step.getAction()) {
+            // They all lead to the same place, known since the start of the turn: the first one gets there.
+            case TURN_TO, TURN_AWAY, TURN_RIGHT, TURN_LEFT -> bacterium.setDirection(bacterium.getAim());
+            case ADVANCE -> move(cells, bacterium);
+            case EAT -> eat(cells, bacterium);
+            case ATTACK -> {
+                if (!attack(cells, bacterium)) {
+                    return true;        // an attack with nothing to hurt costs nothing
+                }
+            }
             case SPLIT -> {
-                if (o.reserve >= Organism.SPLIT_RESERVE) {
-                    split(o);
+                if (!split(cells, bacterium)) {
+                    return true;        // an attempt that comes to nothing is paid inside split
                 }
             }
-            case TURN_TO -> face(o, cause, 0);
-            case TURN_AWAY -> face(o, cause, TURN_AROUND / 2);
-            case TURN_LEFT -> o.goal -= QUARTER;
-            case TURN_RIGHT -> o.goal += QUARTER;
-            case ADVANCE -> o.speed = Math.min(SPEED_MAX, o.speed + PUSH);
-            case DEFENCE, SMELL -> throw new IllegalStateException(action.label + " is not an order");
+            case DEFENCE -> throw new IllegalStateException("defence is not an order");
         }
+        float cost = step.getAction().getCost();
+        if (step.getAction() == Action.ADVANCE) {
+            cost += SPIKE_MOVING * bacterium.getDefence();
+        }
+        if (step.getAction() == Action.ADVANCE && bacterium.isFlagellated()) {
+            cost *= FLAGELLUM_MOVE_SHARE;
+        }
+        bacterium.setEnergy(bacterium.getEnergy() - cost);
+        return bacterium.getEnergy() > 0;
     }
 
-    /** Heads for what woke the chain up, where it is now, or for the opposite side. */
-    private void face(Organism o, Stimulus cause, float turn) {
-        float x;
-        float y;
-        if (cause.ordinal() < Food.COUNT) {
-            x = o.foodX[cause.ordinal()];
-            y = o.foodY[cause.ordinal()];
-        } else {
-            Organism other = cause == Stimulus.MATE ? o.mate : o.stranger;
-            x = other.x;
-            y = other.y;
+    /**
+     * The direction all the turns of a turn lead to, taken one after another from the cell where the bacterium is when
+     * it starts: a right and a left make nothing, and a turn towards a target forgets those before it.
+     */
+    private Organism.Direction aim(CellGrid cells, Organism bacterium) {
+        Organism.Direction aim = bacterium.getDirection();
+        for (Organism.Step step : bacterium.getSteps()) {
+            aim = switch (step.getAction()) {
+                case TURN_TO -> face(cells, bacterium, step.getStimulus(), false, aim);
+                case TURN_AWAY -> face(cells, bacterium, step.getStimulus(), true, aim);
+                case TURN_RIGHT -> aim.rotate();
+                case TURN_LEFT -> aim.antiRotate();
+                default -> aim;
+            };
         }
-        float dx = world.deltaX(o.x, x);
-        float dy = world.deltaY(o.y, y);
-        // Already there: any way is as good as the one it goes.
-        if (dx * dx + dy * dy > 1) {
-            float angle = (float) Math.atan2(dy, dx) + turn;
-            o.goal = o.heading + (float) Math.IEEEremainder(angle - o.heading, TURN_AROUND);
-        }
+        return aim;
     }
 
-    /** Whether there is anything at all for it in reach of its mouth: nobody chews on air. */
-    private boolean hasBite(Organism o) {
-        for (int i = 0; i < MOUTH * MOUTH; i++) {
-            int cell = world.cell((int) o.x + i % MOUTH - MOUTH / 2, (int) o.y + i / MOUTH - MOUTH / 2);
-            if (world.getPlant(cell) > 0 && o.body.getDigestion(world.getSpecies(cell)) > 0
-                    || world.getMeat(cell) > 0 && o.body.getDigestion(Food.MEAT.ordinal()) >= EDIBLE) {
-                return true;
+    /** The direction of the target of one stimulus, or the opposite one, or the given one when there is no target. */
+    private Organism.Direction face(CellGrid cells, Organism bacterium, Stimulus stimulus, boolean away,
+            Organism.Direction otherwise) {
+        if (stimulus == Stimulus.ALONE || !find(cells, bacterium, stimulus)) {
+            return otherwise;       // being alone has no target to face: it only holds when nobody is around
+        }
+        int dx = sign(bacterium.getX(), targetX, cells.columns()) + 1;
+        int dy = sign(bacterium.getY(), targetY, cells.rows()) + 1;
+        Organism.Direction towards = TOWARDS[dy][dx];
+        return towards == null ? otherwise : away ? towards.opposite() : towards;
+    }
+
+    /**
+     * Eats the plants and the meat around the anchor, one roll each: the affinity of the genome is
+     * the chance that a plant goes down, and the share of carnivore the chance that a piece of meat
+     * does, so a genome fit for a plant eats most of them and a genome unfit for it leaves them
+     * standing. Whatever goes down gives the share of its life the affinity can use, plants
+     * {@link #PLANT_WORTH} times over and meat {@link #MEAT_WORTH}, and the cell it leaves empty is
+     * the mark the bacterium makes on the world.
+     */
+    private void eat(CellGrid cells, Organism bacterium) {
+        int gain = 0;
+        for (int offsetY = -FOOD_INFLUENCE; offsetY <= FOOD_INFLUENCE; offsetY++) {
+            int y = wrap(bacterium.getY() + offsetY, cells.rows());
+            for (int offsetX = -FOOD_INFLUENCE; offsetX <= FOOD_INFLUENCE; offsetX++) {
+                int x = wrap(bacterium.getX() + offsetX, cells.columns());
+                int plant = cells.plantAt(x, y);
+                if (plant != 0) {
+                    float affinity = bacterium.getGenome().affinity(plant);
+                    if (random.nextFloat() < affinity) {
+                        gain += Math.round(affinity * cells.eat(x, y) * PLANT_WORTH);
+                    }
+                }
+                if (cells.meatAt(x, y) != 0) {
+                    float carnivore = bacterium.getGenome().getCarnivore();
+                    if (random.nextFloat() < carnivore) {
+                        gain += Math.round(carnivore * cells.eatMeat(x, y) * MEAT_WORTH
+                                / LIFE_PER_ENERGY);
+                    }
+                }
             }
-            for (int kind = 0; o.body.eatsSeeds() && kind < Food.PLANTS; kind++) {
-                if (world.getSeeds(cell, kind) > 0 && o.body.getDigestion(kind) >= EDIBLE) {
+        }
+        if (bacterium.isFlagellated()) {
+            gain = Math.round(gain * FLAGELLUM_EAT_SHARE);
+        }
+        bacterium.setEnergy(bacterium.getEnergy() + gain);
+    }
+
+    /**
+     * Hurts the bacteria around the anchor, one roll each: the share of carnivore of the genome is
+     * the chance of hurting each one, and what is won is life taken away from it. A bacterium left
+     * with no life dies on its next tick and leaves its meat on the ground, where the attacker can
+     * eat it. A herbivore skips the attack: it does nothing and costs nothing, so an attack gene in
+     * its genome does not tax it. Carnivores are left alone, so they never kill each other. Each gene of defence of
+     * the victim halves the wound and hurts the attacker.
+     *
+     * @return whether there was a bacterium to hurt, in which case the attack is paid for
+     */
+    private boolean attack(CellGrid cells, Organism bacterium) {
+        if (herbivore(bacterium)) {
+            return false;               // a herbivore skips the attack and pays nothing for it
+        }
+        float carnivore = bacterium.getGenome().getCarnivore();
+        boolean aimed = false;
+        for (int offsetY = -FOOD_INFLUENCE; offsetY <= FOOD_INFLUENCE; offsetY++) {
+            int y = wrap(bacterium.getY() + offsetY, cells.rows());
+            for (int offsetX = -FOOD_INFLUENCE; offsetX <= FOOD_INFLUENCE; offsetX++) {
+                List<Organism> near = cells.organismsAt(
+                        wrap(bacterium.getX() + offsetX, cells.columns()), y);
+                if (near == null) {
+                    continue;
+                }
+                for (int i = 0; i < near.size(); i++) {
+                    Organism other = near.get(i);
+                    if (other == bacterium || !herbivore(other)) {
+                        continue;       // a carnivore is never a victim
+                    }
+                    aimed = true;
+                    if (random.nextFloat() < carnivore) {
+                        other.setEnergy(other.getEnergy() - Math.scalb((float) ATTACK_DAMAGE, -other.getDefence()));
+                        bacterium.setEnergy(bacterium.getEnergy() - SPIKE_DAMAGE * other.getDefence());
+                    }
+                }
+            }
+        }
+        return aimed;
+    }
+
+    /**
+     * Splits in two: the child is born next to it. With a bacterium around, the genome is the one
+     * both parents make together; on its own, the bacterium is its own two parents and fission
+     * happens only {@link #FISSION_PERCENT} in a hundred of the attempts. Either way the child is
+     * numbered and carries the numbers of its two parents, so a lineage can be walked back.
+     *
+     * @return whether the child was born, in which case the 175 of the division are paid on top of
+     *         the attempt; the attempt itself is paid whether a child comes of it or not, but only
+     *         when the price of the two is covered, so a split the bacterium cannot afford is not
+     *         tried nor paid. There is no reserve on top: a bacterium that tries with the gate and
+     *         little else pays the two and is left with a single point of energy, so it dies on the
+     *         next turn charge and the birth is paid with the parent
+     */
+    private boolean split(CellGrid cells, Organism bacterium) {
+        if (bacterium.getEnergy() <= Action.SPLIT.getCost() + ATTEMPT_COST) {
+            return false;
+        }
+        bacterium.setEnergy(bacterium.getEnergy() - ATTEMPT_COST);
+        Organism partner = findBacterium(cells, bacterium, Stimulus.BACTERIUM);
+        if (partner == null && random.nextInt(100) >= FISSION_PERCENT) {
+            return false;
+        }
+        int[] room = neighbourCell(cells, bacterium);
+        Genome genome = bacterium.getGenome().child(
+                partner == null ? bacterium.getGenome() : partner.getGenome(), random);
+        long parent = bacterium.getId();
+        Organism child = new Organism(genome,
+                nextId++, parent, partner == null ? parent : partner.getId());
+        child.setDirection(bacterium.getDirection());
+        child.setX(room[0]);
+        child.setY(room[1]);
+        child.setEnergy(CHILD_ENERGY);
+        child.born = now;
+        child.generation = bacterium.generation + 1;
+        bacterium.children++;
+        bacteria.add(child);
+        cells.addOrganism(child);
+        count(child);
+        births++;
+        bornBlue += genome.share(CellGrid.BLUE);
+        bornCarnivore += genome.getCarnivore();
+        return true;
+    }
+
+    /** Adds a living bacterium to the sums of its genotype. */
+    private void count(Organism bacterium) {
+        Genome genome = bacterium.getGenome();
+        sumBlue += genome.share(CellGrid.BLUE);
+        sumCarnivore += genome.getCarnivore();
+    }
+
+    /** Takes a bacterium that just died out of the sums of the genotype. */
+    private void uncount(Organism bacterium) {
+        Genome genome = bacterium.getGenome();
+        sumBlue -= genome.share(CellGrid.BLUE);
+        sumCarnivore -= genome.getCarnivore();
+    }
+
+    /** Children born since the world started, seed included. */
+    long getBirths() {
+        return births;
+    }
+
+    /** Mean share of blue plant of the living bacteria, before the carnivore cut. */
+    double getMeanBlue() {
+        return bacteria.isEmpty() ? 0 : sumBlue / bacteria.size();
+    }
+
+    /** Mean share of carnivore of the living bacteria. */
+    double getMeanCarnivore() {
+        return bacteria.isEmpty() ? 0 : sumCarnivore / bacteria.size();
+    }
+
+    /** Sum of the share of blue plant of every child ever born, for the difference between reads. */
+    double getBornBlue() {
+        return bornBlue;
+    }
+
+    /** Sum of the share of carnivore of every child ever born, likewise. */
+    double getBornCarnivore() {
+        return bornCarnivore;
+    }
+
+    /**
+     * Whether one stimulus holds around the anchor, inside its influence: only whether something
+     * the stimulus watches is there, not where or which, so the search stops at the first thing it
+     * finds. {@link Stimulus#ALONE} is the other way round: it holds when nothing else is around.
+     */
+    private boolean senses(CellGrid cells, Organism bacterium, Stimulus stimulus) {
+        if (stimulus == Stimulus.ALONE) {
+            return alone(cells, bacterium);
+        }
+        boolean watchesBacterium = watchesBacterium(stimulus);
+        int influence = watchesBacterium ? BACTERIUM_INFLUENCE : FOOD_INFLUENCE;
+        for (int offsetY = -influence; offsetY <= influence; offsetY++) {
+            int y = wrap(bacterium.getY() + offsetY, cells.rows());
+            for (int offsetX = -influence; offsetX <= influence; offsetX++) {
+                int x = wrap(bacterium.getX() + offsetX, cells.columns());
+                if (watchesBacterium) {
+                    List<Organism> near = cells.organismsAt(x, y);
+                    if (near == null) {
+                        continue;
+                    }
+                    for (int i = 0; i < near.size(); i++) {
+                        Organism other = near.get(i);
+                        if (other != bacterium && watches(stimulus, bacterium, other)) {
+                            return true;
+                        }
+                    }
+                } else if (holds(cells, stimulus, x, y)) {
                     return true;
                 }
             }
@@ -405,164 +530,251 @@ final class Simulation {
         return false;
     }
 
-    /**
-     * Takes from each of the cells in reach as much of each food as its diet is made for. That is also the chance of
-     * biting each plant, so those it is hardly made for are left almost alone, and grow.
-     */
-    private void eat(Organism o) {
-        float share = o.body.hasFlagellum() ? FLAGELLUM_KEPT : 1;
-        for (int i = 0; i < MOUTH * MOUTH; i++) {
-            int cell = world.cell((int) o.x + i % MOUTH - MOUTH / 2, (int) o.y + i / MOUTH - MOUTH / 2);
-            int room = Organism.RESERVE_MAX - o.reserve;
-            float tough = Math.max(0, Math.min(1, (world.getPlant(cell) - TENDER) / (float) (TOUGH - TENDER)));
-            float gut = Math.max(0, 1 - FINE_GUT * o.body.getSmell() * tough);
-            float fit = o.body.getDigestion(world.getSpecies(cell));
-            int bite = dice.unit() >= fit ? 0 : Math.round(GRAZE_BITE * fit);
-            int grass = world.graze(cell, Math.min(room, bite));
-            bite = Math.round(MEAT_BITE * o.body.getDigestion(Food.MEAT.ordinal()));
-            int flesh = world.takeMeat(cell, Math.min(room - grass, bite));
-            int kept = dice.round(share * (PLANT_KEPT * gut * grass + MEAT_KEPT * flesh));
-            o.reserve += kept;
-            world.addSoil(cell, grass + flesh - kept);
-            for (int kind = 0; o.body.eatsSeeds() && kind < Food.PLANTS; kind++) {
-                bite = Math.min((Organism.RESERVE_MAX - o.reserve) / World.SEED,
-                        dice.round(SEED_BITE * o.body.getDigestion(kind)));
-                int seeds = World.SEED * world.takeSeeds(cell, kind, bite);
-                kept = dice.round(share * PLANT_KEPT * seeds);
-                o.reserve += kept;
-                world.addSoil(cell, seeds - kept);
+    /** Whether no other bacterium stands around the anchor: what {@link Stimulus#ALONE} watches. */
+    private static boolean alone(CellGrid cells, Organism bacterium) {
+        for (int offsetY = -BACTERIUM_INFLUENCE; offsetY <= BACTERIUM_INFLUENCE; offsetY++) {
+            int y = wrap(bacterium.getY() + offsetY, cells.rows());
+            for (int offsetX = -BACTERIUM_INFLUENCE; offsetX <= BACTERIUM_INFLUENCE; offsetX++) {
+                List<Organism> near = cells.organismsAt(
+                        wrap(bacterium.getX() + offsetX, cells.columns()), y);
+                if (near == null) {
+                    continue;
+                }
+                for (int i = 0; i < near.size(); i++) {
+                    if (near.get(i) != bacterium) {
+                        return false;
+                    }
+                }
             }
         }
-    }
-
-    private boolean isInReach(Organism o, Organism victim) {
-        if (victim == null || victim.dead || !o.body.isCarnivore()) {
-            return false;
-        }
-        float dx = world.deltaX(o.x, victim.x);
-        float dy = world.deltaY(o.y, victim.y);
-        return dx * dx + dy * dy <= REACH * REACH;
+        return true;
     }
 
     /**
-     * A wound tears off reserve: two thirds feed the attacker and the rest falls as meat, for anybody.
-     * The spikes of the victim make it smaller, and tear reserve off the attacker too.
+     * Looks for the nearest thing one stimulus watches, inside the influence of the anchor and
+     * round the edges of the world as well, and keeps its cell in {@link #targetX} and
+     * {@link #targetY}, which the next search overwrites. {@link Stimulus#ALONE} has no target to
+     * face and is never looked for here.
      */
-    private void attack(Organism o, Organism victim) {
-        int defence = victim.body.getDefence();
-        float damage = DAMAGE * o.body.getMeat() * (0.5f + dice.unit()) / (1 << defence);
-        int wound = Math.min(victim.reserve, Math.round(damage));
-        float share = o.body.hasFlagellum() ? FLAGELLUM_KEPT : 1;
-        int swallowed = Math.min(Math.round(share * 2 * wound / 3), Organism.RESERVE_MAX - o.reserve);
-        victim.reserve -= wound;
-        o.reserve += swallowed;
-        world.dropMeat(victim.x, victim.y, wound - swallowed);
-        if (victim.reserve == 0) {
-            killed++;
-            die(victim);
+    private boolean find(CellGrid cells, Organism bacterium, Stimulus stimulus) {
+        if (watchesBacterium(stimulus)) {
+            Organism other = findBacterium(cells, bacterium, stimulus);
+            if (other == null) {
+                return false;
+            }
+            targetX = other.getX();
+            targetY = other.getY();
+            return true;
         }
-        int sting = Math.min(o.reserve, SPIKE_DAMAGE * defence);
-        o.reserve -= sting;
-        world.dropMeat(o.x, o.y, sting);
-        if (o.reserve == 0) {
-            impaled++;
-            die(o);
+        int closest = Integer.MAX_VALUE;
+        for (int offsetY = -FOOD_INFLUENCE; offsetY <= FOOD_INFLUENCE; offsetY++) {
+            int y = wrap(bacterium.getY() + offsetY, cells.rows());
+            for (int offsetX = -FOOD_INFLUENCE; offsetX <= FOOD_INFLUENCE; offsetX++) {
+                int x = wrap(bacterium.getX() + offsetX, cells.columns());
+                if (!holds(cells, stimulus, x, y)) {
+                    continue;
+                }
+                int distance = Math.max(Math.abs(offsetX), Math.abs(offsetY));
+                if (distance < closest) {
+                    closest = distance;
+                    targetX = x;
+                    targetY = y;
+                }
+            }
         }
+        return closest != Integer.MAX_VALUE;
     }
 
-    /** With a mate that can afford it the child is of both, who pay half each; alone, it is a copy, mutations aside. */
-    private void split(Organism father) {
-        int gift = (father.reserve - Organism.BODY) / 2;
-        int share = (Organism.BODY + gift) / 2;
-        Organism mate = father.mate;
-        Organism mother = mate == null || mate.dead || mate.reserve <= share ? father : mate;
-        Genome genome = Genome.child(father.genome, mother.genome, dice);
-        Organism child = new Organism(++lastId, father, mother, genome, neutral ? father.body : genome, tick);
-        mother.reserve -= share;
-        father.reserve -= Organism.BODY + gift - share;
-        child.reserve = gift;
-        child.x = world.wrapX(father.x - 2 * father.cos);
-        child.y = world.wrapY(father.y - 2 * father.sin);
-        // Any way: a colony that eats well bursts in all directions.
-        child.goal = dice.unit() * TURN_AROUND;
-        child.setHeading(child.goal);
-        father.children++;
-        births++;
-        newborn.add(child);
+    /**
+     * Whether one cell holds what a stimulus watches: the meat of a dead bacterium, a plant of the
+     * species it names, or any plant at all.
+     */
+    private static boolean holds(CellGrid cells, Stimulus stimulus, int cellX, int cellY) {
+        if (stimulus == Stimulus.MEAT) {
+            return cells.meatAt(cellX, cellY) != 0;
+        }
+        int plant = cells.plantAt(cellX, cellY);
+        return plant != 0 && (stimulus == Stimulus.PLANT || plant == stimulus.getPlant());
     }
 
-    // ---- Interference -----------------------------------------------------------------------
+    /**
+     * Looks for the nearest bacterium one stimulus watches, inside the influence, and answers it,
+     * or null when there is none. Only the cells of the neighbourhood are read, because the grid
+     * keeps the organisms grouped by the cell their anchor falls on: the search never walks the
+     * bacteria of the whole world. {@link Stimulus#BACTERIUM} is the search for a mate, so it only
+     * ever answers a bacterium of the same kind: a herbivore does not see carnivores, nor the other
+     * way round, and is never drawn towards another kind as if it were a partner.
+     */
+    private Organism findBacterium(CellGrid cells, Organism bacterium, Stimulus stimulus) {
+        int closest = Integer.MAX_VALUE;
+        Organism found = null;
+        for (int offsetY = -BACTERIUM_INFLUENCE; offsetY <= BACTERIUM_INFLUENCE; offsetY++) {
+            int y = wrap(bacterium.getY() + offsetY, cells.rows());
+            for (int offsetX = -BACTERIUM_INFLUENCE; offsetX <= BACTERIUM_INFLUENCE; offsetX++) {
+                int distance = Math.max(Math.abs(offsetX), Math.abs(offsetY));
+                if (distance >= closest) {
+                    continue;           // a nearer one is already kept
+                }
+                List<Organism> near = cells.organismsAt(
+                        wrap(bacterium.getX() + offsetX, cells.columns()), y);
+                if (near == null) {
+                    continue;
+                }
+                for (int i = 0; i < near.size(); i++) {
+                    Organism other = near.get(i);
+                    if (other == bacterium || !watches(stimulus, bacterium, other)) {
+                        continue;
+                    }
+                    closest = distance;
+                    found = other;
+                }
+            }
+        }
+        return found;
+    }
+
+    /** Whether a stimulus watches the bacteria around and not the plant or meat of the cells. */
+    private static boolean watchesBacterium(Stimulus stimulus) {
+        return stimulus == Stimulus.BACTERIUM || stimulus == Stimulus.HERBIVORE
+                || stimulus == Stimulus.PREDATOR;
+    }
+
+    /**
+     * Whether one bacterium is what a stimulus watches among the bacteria around: a mate is one of
+     * the same kind as the one that looks, the herbivore stimulus watches herbivores, and the
+     * predator stimulus watches the carnivores that carry enough genes of attack to come out pure
+     * red.
+     */
+    private static boolean watches(Stimulus stimulus, Organism self, Organism other) {
+        if (stimulus == Stimulus.BACTERIUM) {
+            return herbivore(other) == herbivore(self);
+        }
+        return stimulus == Stimulus.HERBIVORE ? herbivore(other) : other.isPredator();
+    }
+
+    /** Whether a bacterium counts as a herbivore and not a carnivore, by its share of carnivore. */
+    private static boolean herbivore(Organism bacterium) {
+        return bacterium.getGenome().getCarnivore() < CARNIVORE_SHARE;
+    }
+
+    /**
+     * Counts the living bacteria by the plant they are fittest for, with the carnivores apart and
+     * the predators apart among them: yellow, green, blue, carnivores, the total and the predators,
+     * in that order.
+     */
+    int[] census() {
+        int[] counts = new int[6];
+        for (Organism bacterium : bacteria) {
+            counts[4]++;
+            Genome genome = bacterium.getGenome();
+            if (genome.getCarnivore() >= CARNIVORE_SHARE) {
+                counts[3]++;
+                if (bacterium.isPredator()) {
+                    counts[5]++;
+                }
+            } else {
+                counts[fittest(genome)]++;
+            }
+        }
+        return counts;
+    }
+
+    /** The plant a genome is fittest for, as a slot of the census: 0 yellow, 1 green, 2 blue. */
+    static int fittest(Genome genome) {
+        float yellow = genome.affinity(CellGrid.YELLOW);
+        float green = genome.affinity(CellGrid.GREEN);
+        float blue = genome.affinity(CellGrid.BLUE);
+        if (yellow >= green && yellow >= blue) {
+            return 0;
+        }
+        return green >= blue ? 1 : 2;
+    }
+
+    /** Moves a bacterium one cell the way it faces, over the edges of the closed world. */
+    private static void move(CellGrid cells, Organism bacterium) {
+        Organism.Direction direction = bacterium.getDirection();
+        cells.moveOrganism(bacterium, wrap(bacterium.getX() + direction.dx(), cells.columns()),
+                wrap(bacterium.getY() + direction.dy(), cells.rows()));
+    }
+
+    /**
+     * One of the eight cells around the bacterium, picked at random, where the child is anchored:
+     * it does not look for a free cell and does not check whether the cell is already taken.
+     */
+    private int[] neighbourCell(CellGrid cells, Organism bacterium) {
+        Organism.Direction[] directions = Organism.Direction.values();
+        Organism.Direction direction = directions[random.nextInt(directions.length)];
+        return new int[] {
+                wrap(bacterium.getX() + direction.dx(), cells.columns()),
+                wrap(bacterium.getY() + direction.dy(), cells.rows())
+        };
+    }
+
+    /** Puts a bacterium on a plant, chosen at random, so that it is born with something to sense. */
+    private void place(CellGrid cells, Organism bacterium) {
+        int x = random.nextInt(cells.columns());
+        int y = random.nextInt(cells.rows());
+        for (int tries = 0; tries < PLANT_TRIES && cells.plantAt(x, y) == 0; tries++) {
+            x = random.nextInt(cells.columns());
+            y = random.nextInt(cells.rows());
+        }
+        bacterium.setX(x);
+        bacterium.setY(y);
+    }
+
+    /**
+     * Wraps a row or a column of the closed world: the one past the last is the first, and the one
+     * before the first is the last.
+     */
+    private static int wrap(int cell, int size) {
+        int wrapped = cell % size;
+        return wrapped < 0 ? wrapped + size : wrapped;
+    }
+
+    /**
+     * Sign of the step from one row or column of the closed world to another, taken the shorter
+     * way round: -1, 0 or 1. A target past the right edge is reached by going right and not by
+     * going all the way round, so that a bacterium never turns away from what it is looking for.
+     */
+    private static int sign(int from, int to, int size) {
+        int step = wrap(to - from, size);
+        if (step == 0) {
+            return 0;
+        }
+        return step * 2 <= size ? 1 : -1;
+    }
+
+    // ---- For the window ---------------------------------------------------------------------------
 
     /** Kills everything within a radius. Not part of the story a seed tells. */
-    void meteorite(float x, float y, float radius) {
-        for (Organism o : organisms) {
-            float dx = world.deltaX(x, o.x);
-            float dy = world.deltaY(y, o.y);
-            if (!o.dead && dx * dx + dy * dy < radius * radius) {
-                die(o);
+    void meteorite(CellGrid cells, float x, float y, float radius) {
+        for (int i = 0; i < bacteria.size(); i++) {
+            Organism bacterium = bacteria.get(i);
+            float dx = CellGrid.delta(x, bacterium.getX() + 0.5f, cells.columns());
+            float dy = CellGrid.delta(y, bacterium.getY() + 0.5f, cells.rows());
+            if (dx * dx + dy * dy < radius * radius) {
+                bacteria.remove(i--);
+                bury(cells, bacterium);
             }
         }
-        organisms.removeIf(o -> o.dead);
-        arrange();
-    }
-
-    // ---- Reading ----------------------------------------------------------------------------
-
-    long getTick() {
-        return tick;
-    }
-
-    long getBirths() {
-        return births;
-    }
-
-    long getStarved() {
-        return starved;
-    }
-
-    long getKilled() {
-        return killed;
-    }
-
-    /** Carnivores that died on the spikes of their prey. */
-    long getImpaled() {
-        return impaled;
-    }
-
-    List<Organism> getOrganisms() {
-        return organisms;
     }
 
     /** The bacterium nearest to a place, or null if none is within the radius. */
-    Organism findNear(float x, float y, float radius) {
+    Organism findNear(CellGrid cells, float x, float y, float radius) {
         Organism nearest = null;
         float best = radius * radius;
-        for (Organism o : organisms) {
-            float dx = world.deltaX(x, o.x);
-            float dy = world.deltaY(y, o.y);
+        for (Organism bacterium : bacteria) {
+            float dx = CellGrid.delta(x, bacterium.getX() + 0.5f, cells.columns());
+            float dy = CellGrid.delta(y, bacterium.getY() + 0.5f, cells.rows());
             if (dx * dx + dy * dy < best) {
                 best = dx * dx + dy * dy;
-                nearest = o;
+                nearest = bacterium;
             }
         }
         return nearest;
     }
 
-    /** Matter held by the living. */
-    long getLivingMatter() {
-        long total = 0;
-        for (Organism o : organisms) {
-            total += Organism.BODY + o.reserve;
-        }
-        return total;
-    }
-
-    /** Everything there is. It never changes. */
-    long getMatter() {
-        long total = world.getTotalSoil() + world.getTotalSeeds() + getLivingMatter();
-        for (Food food : Food.ALL) {
-            total += world.getTotal(food);
-        }
-        return total;
+    List<Organism> getBacteria() {
+        return bacteria;
     }
 }

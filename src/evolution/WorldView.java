@@ -22,7 +22,7 @@ final class WorldView extends Pane {
     private PixelBuffer<IntBuffer> buffer;
     /** What is on the screen. The painter works on its own copy, so that nobody sees a picture half done. */
     private int[] shown;
-    private Simulation simulation;
+    private World world;
 
     private double pressX;
     private double pressY;
@@ -69,8 +69,8 @@ final class WorldView extends Pane {
         }
     }
 
-    void setSimulation(Simulation simulation) {
-        this.simulation = simulation;
+    void setWorld(World world) {
+        this.world = world;
         flash = 0;
         choose(null);
     }
@@ -89,24 +89,23 @@ final class WorldView extends Pane {
     }
 
     void paint() {
-        if (buffer == null || simulation == null) {
+        if (buffer == null || world == null) {
             return;
         }
-        World world = simulation.world;
-        Organism chosen = painter.selected;
+                Organism chosen = painter.selected;
         moving = flash > 0;
         if (following && chosen != null && !chosen.dead && painter.zoom > getMinZoom() * 1.05f) {
-            float dx = world.deltaX(painter.cameraX, chosen.x);
-            float dy = world.deltaY(painter.cameraY, chosen.y);
-            painter.cameraX = world.wrapX(painter.cameraX + 0.15f * dx);
-            painter.cameraY = world.wrapY(painter.cameraY + 0.15f * dy);
+            float dx = CellGrid.delta(painter.cameraX, chosen.getX() + 0.5f, World.WIDTH);
+            float dy = CellGrid.delta(painter.cameraY, chosen.getY() + 0.5f, World.HEIGHT);
+            painter.cameraX = wrapX(painter.cameraX + 0.15f * dx);
+            painter.cameraY = wrapY(painter.cameraY + 0.15f * dy);
             moving |= Math.hypot(dx, dy) * painter.zoom > 1;
         }
-        painter.paint(simulation);
+        painter.paint(world);
         if (flash > 0) {
             float age = 1 - flash / (float) FLASH_FRAMES;
             for (int i = 0; i < 3; i++) {
-                painter.ring(painter.screenX(world, flashX), painter.screenY(world, flashY),
+                painter.ring(painter.screenX(flashX), painter.screenY(flashY),
                         flashRadius * painter.zoom * age * (1 - 0.2f * i) + 1, 5, 0xFFD27A, (1 - age) * (1 - 0.3f * i));
             }
             flash--;
@@ -117,13 +116,25 @@ final class WorldView extends Pane {
         });
     }
 
+    private static float wrapX(float x) {
+        return wrap(x, World.WIDTH);
+    }
+
+    private static float wrapY(float y) {
+        return wrap(y, World.HEIGHT);
+    }
+
+    private static float wrap(float place, int size) {
+        return ((place % size) + size) % size;
+    }
+
     boolean isMoving() {
         return moving;
     }
 
     /** The zoom at which the world fills the view. */
     private float getMinZoom() {
-        return (float) Math.max(getWidth() / Simulation.WIDTH, getHeight() / Simulation.HEIGHT);
+        return (float) Math.max(getWidth() / World.WIDTH, getHeight() / World.HEIGHT);
     }
 
     private void drag(MouseEvent event) {
@@ -132,9 +143,8 @@ final class WorldView extends Pane {
         }
         dragged = true;
         following = false;
-        World world = simulation.world;
-        painter.cameraX = world.wrapX(painter.cameraX - (float) (event.getX() - lastX) / painter.zoom);
-        painter.cameraY = world.wrapY(painter.cameraY - (float) (event.getY() - lastY) / painter.zoom);
+                painter.cameraX = wrapX(painter.cameraX - (float) (event.getX() - lastX) / painter.zoom);
+        painter.cameraY = wrapY(painter.cameraY - (float) (event.getY() - lastY) / painter.zoom);
         lastX = event.getX();
         lastY = event.getY();
         paint();
@@ -146,13 +156,12 @@ final class WorldView extends Pane {
         }
         if (event.getClickCount() == 2) {
             painter.zoom = getMinZoom();
-            painter.cameraX = Simulation.WIDTH / 2f;
-            painter.cameraY = Simulation.HEIGHT / 2f;
+            painter.cameraX = World.WIDTH / 2f;
+            painter.cameraY = World.HEIGHT / 2f;
         }
-        World world = simulation.world;
-        float x = world.wrapX(painter.cameraX + (float) (event.getX() - getWidth() / 2) / painter.zoom);
-        float y = world.wrapY(painter.cameraY + (float) (event.getY() - getHeight() / 2) / painter.zoom);
-        Organism found = event.getClickCount() == 2 ? null : simulation.findNear(x, y, Math.max(4, 10 / painter.zoom));
+                float x = wrapX(painter.cameraX + (float) (event.getX() - getWidth() / 2) / painter.zoom);
+        float y = wrapY(painter.cameraY + (float) (event.getY() - getHeight() / 2) / painter.zoom);
+        Organism found = event.getClickCount() == 2 ? null : world.simulation.findNear(world.cells, x, y, Math.max(4, 10 / painter.zoom));
         choose(found);
         onPick.accept(found);
         paint();
@@ -166,9 +175,8 @@ final class WorldView extends Pane {
         float before = painter.zoom;
         painter.zoom = Math.max(getMinZoom(), Math.min(MAX_ZOOM, before * (event.getDeltaY() > 0 ? 1.2f : 1 / 1.2f)));
         float shift = 1 / before - 1 / painter.zoom;
-        World world = simulation.world;
-        painter.cameraX = world.wrapX(painter.cameraX + (float) (event.getX() - getWidth() / 2) * shift);
-        painter.cameraY = world.wrapY(painter.cameraY + (float) (event.getY() - getHeight() / 2) * shift);
+                painter.cameraX = wrapX(painter.cameraX + (float) (event.getX() - getWidth() / 2) * shift);
+        painter.cameraY = wrapY(painter.cameraY + (float) (event.getY() - getHeight() / 2) * shift);
         paint();
     }
 }

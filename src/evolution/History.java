@@ -23,8 +23,8 @@ final class History {
     }
 
     /** To be called after every tick. Answers whether there is something new to draw. */
-    boolean sample(Simulation simulation) {
-        if (simulation.getTick() % period != 0) {
+    boolean sample(World world) {
+        if (world.getTick() % period != 0) {
             return false;
         }
         if (samples.size() == MAX_SAMPLES) {
@@ -33,11 +33,11 @@ final class History {
             }
             samples.subList(MAX_SAMPLES / 2, MAX_SAMPLES).clear();
             period *= 2;
-            if (simulation.getTick() % period != 0) {
+            if (world.getTick() % period != 0) {
                 return false;
             }
         }
-        samples.add(Trait.count(simulation));
+        samples.add(Trait.count(world));
         return true;
     }
 
