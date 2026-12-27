@@ -109,7 +109,7 @@ public final class Checks {
             Organism victim = put(cells, simulation, genome(0, "PREDATOR:AD" + (genes == 0 ? "" : " BODY:DF" + ",DF".repeat(genes - 1))), 51, 50);
             turn(cells, simulation);
             victims[genes] = 255 - 2 - 0.48f * genes - victim.getEnergy();
-            hunters[genes] = 255 - 2 - 14 - hunter.getEnergy();
+            hunters[genes] = 255 - 2 - 16 - hunter.getEnergy();
         }
         check("each gene of defence leaves 40 in a hundred of the wound " + Arrays.toString(victims),
                 near(victims[0], 120) && near(victims[1], 48) && near(victims[2], 19.2f) && near(victims[3], 7.68f));
@@ -175,7 +175,7 @@ public final class Checks {
         // Four attacks, on: a herbivore in reach, which dies of the third, one only in sight, a carnivore it can hurt, one it cannot.
         float[] costs = { cost(0, 2, 0), cost(0, 4, 0), cost(10, 2, 0), cost(10, 2, 3) };
         check("an attack is paid for if there is anybody to hurt in reach " + Arrays.toString(costs),
-                near(costs[0], 42) && near(costs[1], 0) && near(costs[2], 56) && near(costs[3], 0));
+                near(costs[0], 48) && near(costs[1], 0) && near(costs[2], 64) && near(costs[3], 0));
 
         CellGrid cells = new CellGrid(100, 100);
         Simulation simulation = new Simulation(new Random(1));

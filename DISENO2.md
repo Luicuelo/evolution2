@@ -20,7 +20,7 @@ mecanismo sin acordarlo antes.** Si hace falta, se toca un parámetro y se vuelv
 3. **Herbívora es relativo.** Para una carnívora, otra con 1 gen de ataque menos, o aún menos, es una herbívora: la siente en
    `HERBIVORE`, se gira hacia ella, la ataca y no la toma por pareja. La hieren solo los genes que pasan de ese 1: con 6 contra
    5, ninguno; con 7 contra 5, uno. Para las herbívoras no cambia nada.
-   Todo ataque cuesta 14 (en `evolution`, 10) si hay a su alcance (2 celdas) alguien a quien pueda herir, haga efecto o no.
+   Todo ataque cuesta 16 (en `evolution`, 10) si hay a su alcance (2 celdas) alguien a quien pueda herir, haga efecto o no.
 4. **Olisqueadoras.** Solo quien tiene 2 genes `SM` o más come plantas jóvenes, que son las que tienen vida de 170 o más
    (`MATURE_LIFE`), las mismas que aún no se reproducen (en `evolution`, 200). Le dan 1,5 veces la vida que ya han gastado
    (255 menos la que les queda): de una recién nacida, nada. Cada gen desperdicia un 10 % de las crecidas. En una carnívora no hace nada. No huelen más lejos.
@@ -34,7 +34,7 @@ mecanismo sin acordarlo antes.** Si hace falta, se toca un parámetro y se vuelv
 7. **Plantas más lentas.** Hay una generación de plantas cada 28 ticks (eran 25): un 10,7 % menos deprisa. Nacen, envejecen y
    salen islas nuevas a ese ritmo, y la carne, que va con el mismo reloj, tarda lo mismo de más en desaparecer.
    La probabilidad de nacer una planta en un hueco es 65 (`BIRTH_PERCENT`, en `evolution` 75), por la vida de la madre entre 255.
-8. **El principio.** El mundo empieza con 400 bacterias (eran 200), una en cada cuadrado de una cuadrícula de 20 x 20, sobre una
+8. **El principio.** El mundo empieza con 900 bacterias (eran 200), una en cada cuadrado de una cuadrícula de 30 x 30, sobre una
    planta al azar. Si en su cuadrado no hay plantas, sobre una de cualquier sitio.
 
 Antes de los cambios 3 a 8, con el giro antiguo y sin `BODY`, el motor daba las mismas cifras que `evolution` con la misma semilla.

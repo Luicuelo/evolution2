@@ -128,7 +128,7 @@ final class Simulation {
     /** Share of a grown plant that each gene of smell wastes. */
     private static final float FINE_GUT = 0.10f;
     /** Squares the world is split into along each side to start with, with a bacterium in each: 200 anywhere in evolution. */
-    private static final int START_SQUARES = 20;
+    private static final int START_SQUARES = 30;
     /** Cells tried to find a plant for a bacterium to be born on before taking any cell. */
     private static final int PLANT_TRIES = 5000;
     /** Direction to face for a target, by row and column of the sign of its offsets. */
@@ -766,11 +766,11 @@ final class Simulation {
     private void place(CellGrid cells, Organism bacterium, int column, int row) {
         int width = cells.columns() / START_SQUARES;
         int height = cells.rows() / START_SQUARES;
-        int x = column * width + random.nextInt(width);
-        int y = row * height + random.nextInt(height);
+        int x = column * cells.columns() / START_SQUARES + random.nextInt(width);
+        int y = row * cells.rows() / START_SQUARES + random.nextInt(height);
         for (int tries = 0; tries < PLANT_TRIES && cells.plantAt(x, y) == 0; tries++) {
-            x = column * width + random.nextInt(width);
-            y = row * height + random.nextInt(height);
+            x = column * cells.columns() / START_SQUARES + random.nextInt(width);
+            y = row * cells.rows() / START_SQUARES + random.nextInt(height);
         }
         for (int tries = 0; tries < PLANT_TRIES && cells.plantAt(x, y) == 0; tries++) {
             x = random.nextInt(cells.columns());
